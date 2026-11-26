@@ -9,7 +9,7 @@ docker --version
 docker compose version
 ```
 
-Para desarrollar frontend o backend fuera de Docker sí se necesita Node 22/npm o .NET SDK 10 y una base PostgreSQL accesible. `package.json` declara npm 10.9.0. No hay `global.json` que fije el SDK .NET.
+Para desarrollar frontend o backend fuera de Docker se necesita Node.js 22 con npm 10.9.0 y .NET SDK 10. `global.json` fija el SDK en 10.0.401. También se requiere una base PostgreSQL 17 accesible.
 
 ## Clonar y preparar secretos
 

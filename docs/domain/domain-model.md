@@ -219,7 +219,7 @@ Relationships:
 Business rules:
 
 - A Patient has exactly one MedicalRecord within the clinic, and it must be uniquely associated with that Patient.
-- MedicalRecordNumber is globally unique for one DentalPro installation, is assigned by PostgreSQL in the future persistence implementation, and cannot be changed after assignment. Domain does not generate it.
+- MedicalRecordNumber is globally unique for one DentalPro installation. Infrastructure assigns it from the PostgreSQL `medical_record_number_seq` sequence during patient persistence; it cannot be changed after assignment. Domain does not generate it.
 - The numeric value is stored as long. Presentation uses the prefix HC- and at least six digits (for example, HC-000123); prefix and zero-padding are not stored in the domain value.
 - During domain creation, before persistence assigns the number, the number is explicitly unassigned (nullable long). It cannot be assigned a non-positive value or reassigned.
 - StartedAt and CreatedAt are set to the same UTC instant at creation. UpdatedAt starts at that instant and changes when the record is modified. LastClinicalActivityAt starts null.
@@ -348,6 +348,11 @@ Business rules:
 Represents an immutable audit record of an action performed within
 the system.
 
+This section describes the target domain concept. The current persistence
+row is narrower: it stores actor ID, UTC time, action, target type and ID,
+and an optional related entity ID. It does not persist IP address, user agent,
+correlation ID, or metadata; see the implementation status below.
+
 Audit events provide traceability for security-sensitive,
 clinical, administrative, and data-related operations.
 
@@ -408,6 +413,10 @@ Business rules:
 
 ### Odontogram
 
+Estado de implementación: el modelo que sigue describe el alcance previsto.
+Actualmente solo se persiste la fila vacía `Odontograms` creada con la historia
+clínica; no hay filas de piezas ni historial de cambios en el esquema actual.
+
 Represents the current dental state of a patient's mouth within the
 MedicalRecord and does not replace the clinical history.
 
@@ -457,7 +466,10 @@ Business rules:
 - The current Odontogram state must be consistent with the latest valid
   ToothStateHistory for each dental piece.
 
-MVP scope: In this first patient-creation slice, the Odontogram is created empty with no OdontogramTooth rows. Later MVP work covers permanent dentition using FDI notation and basic tooth states, with changes traceable through ToothStateHistory. Tooth surface detail is excluded.
+Alcance previsto: el Odontogram se crea vacío con la historia clínica y no
+contiene filas `OdontogramTooth`. La implementación actual aún no incluye el
+registro de dentición permanente FDI ni `ToothStateHistory`. El detalle de
+superficies dentales queda fuera del alcance previsto.
 
 ### OdontogramTooth
 
@@ -734,6 +746,9 @@ contains additional clinical details.
 
 ### ToothState
 
+Estado de implementación: entidad conceptual pendiente; no existe persistencia
+ni API para consultar o modificar estos estados.
+
 Represents the current clinical state of a dental piece within a
 patient's Odontogram.
 
@@ -765,6 +780,9 @@ Business rules:
   ToothStateHistory.
 
   ### ToothStateHistory
+
+Estado de implementación: historial conceptual pendiente; no existe una tabla
+`ToothStateHistory` en el esquema actual.
 
 Represents a historical change to the clinical state of a dental piece.
 
@@ -1131,19 +1149,22 @@ The intended audit design uses two complementary mechanisms:
 - AuditEvent records who performed an operation, when it occurred, what
   entity was affected, and additional contextual information.
 
-The AuditEvent concept is a requirement, not an existing implementation: no
-AuditEvent entity, table, or generic audit service is currently present in
-the source code. The initial appointment implementation will use an append-only
-audit record written in the same database transaction as each appointment
-change. It records actor user ID, UTC occurrence time, action, affected
-appointment ID, and (for rescheduling) the prior/replacement appointment IDs.
-It stores only the contextual data needed for traceability and does not copy
-patient clinical data or appointment notes. This is a minimal reusable event
-record, not Event Sourcing; later modules may emit the same event contract and
-storage can be generalized without changing appointment history semantics.
+AuditEvent está implementado como una fila de persistencia de Infrastructure y
+la tabla `AuditEvents`; no es un agregado de Domain ni un servicio genérico de
+auditoría. Cada fila guarda el actor, el instante UTC, la acción, el tipo y el
+identificador del recurso afectado, y un identificador relacionado opcional.
+El actor tiene una clave foránea a `AspNetUsers`; los identificadores del
+recurso afectado son polimórficos y no tienen claves foráneas a cada tabla de
+negocio. El escritor actual agrega eventos en la misma unidad de trabajo que
+las operaciones de agenda y la creación de entradas clínicas. No copia datos
+clínicos ni notas de turnos. Es auditoría de solo anexado, no Event Sourcing;
+actualmente no existe una API para consultar el historial de auditoría.
 
-MVP audit scope includes patient creation, update and deactivation; appointment creation, update and cancellation; clinical record changes; ClinicalEntry and Treatment creation or update; Odontogram changes; and authentication events. Patient-creation audit remains a documented requirement pending implementation; the initial patient-creation slice does not implement a complete audit subsystem. Every read operation does not need an AuditEvent in the MVP.
-
+La cobertura implementada se limita a operaciones de agenda y creación de
+entradas clínicas. La creación y actualización de pacientes, los eventos de
+autenticación y los cambios del odontograma no generan actualmente estos
+registros. La edición del odontograma tampoco está implementada. No es
+necesario generar un AuditEvent por cada lectura en el MVP.
 Clinical versions and audit events serve different purposes and must
 not be treated as interchangeable.
 

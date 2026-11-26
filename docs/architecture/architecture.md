@@ -352,40 +352,19 @@ Potential future capabilities include:
 
 These capabilities are outside the initial MVP.
 
-## 17. Scheduling Module Boundary
+## 17. Límite y estado del módulo de agenda
 
-The `Appointment` Domain type, scheduling Application use cases, appointment
-and clinic-schedule EF Core persistence, and migrations are implemented. API
-endpoints and Angular screens remain unimplemented. The implementation
-preserves the modular dependency rules:
+El tipo de dominio `Appointment`, los casos de uso de Application, la persistencia EF Core y las migraciones de turnos y horarios están implementados. La API expone endpoints de agenda y configuración horaria, y Angular incluye la pantalla de agenda con las acciones disponibles. Las rutas se encuentran en `AppointmentEndpoints` y `ClinicScheduleEndpoints`; la pantalla está en `frontend/src/app/appointments/agenda.ts`.
 
-- Domain owns appointment invariants and state transitions and does not
-  reference Identity, EF Core or PostgreSQL.
-- Application orchestrates eligibility, availability, scope checks and
-  atomic appointment operations through application-owned contracts.
-- Infrastructure maps appointment persistence rows, validates Patient and
-  Identity-backed Dentist state, stores clinic schedule configuration, and
-  implements PostgreSQL-specific overlap constraints.
-- The clinic schedule is a singleton aggregate with IANA time zone, duration
-  default, start increment, weekly local-time intervals, and date exceptions.
-  Local boundaries use `time without time zone`; appointment instants use UTC.
-- Appointment effective duration is persisted separately and must match the
-  UTC start/end difference. Its migration backfills existing rows without
-  moving appointments and fails if a historic interval is not an exact whole
-  number of minutes.
-- Booking reads hold a shared row lock on the schedule singleton through the
-  shared unit-of-work commit. Schedule changes acquire an exclusive row lock
-  in that same unit of work, so concurrent configuration updates cannot alter
-  the hours used by an in-flight booking.
-- API exposes explicit contracts, requires the code-defined permission for
-  each operation, and supplies the authenticated actor ID to Application.
-- Angular may hide controls based on effective permissions but is never an
-  authorization boundary.
-- Appointment audit records are append-only and committed in the same
-  transaction as the appointment operation. This is audit logging, not Event
-  Sourcing.
+La implementación conserva las reglas de dependencias del módulo:
 
-The details of agenda scope, UTC instants, local clinic hours, PostgreSQL
-concurrency enforcement and audit records are defined in ADR-004,
-ADR-005 and ADR-006. Database migrations remain an explicit reviewed
-deployment operation; API startup must not apply them automatically.
+- Domain mantiene las invariantes y transiciones de `Appointment` sin depender de Identity, EF Core o PostgreSQL.
+- Application coordina elegibilidad, disponibilidad, alcance de autorización y operaciones atómicas mediante contratos propios.
+- Infrastructure mapea las filas de persistencia, valida el estado del paciente y del odontólogo respaldado por Identity, almacena horarios y aplica restricciones PostgreSQL para evitar solapamientos.
+- El horario de la clínica usa una zona IANA, duración predeterminada, incremento de inicio, intervalos semanales locales y excepciones por fecha. Los límites locales usan `time without time zone`; los instantes de turnos se almacenan en UTC.
+- La duración efectiva del turno se persiste y debe coincidir con la diferencia entre inicio y fin UTC. La migración rellena los turnos existentes sin desplazarlos y falla si un intervalo histórico no equivale a un número entero de minutos.
+- Las reservas mantienen un bloqueo compartido de la fila de horario hasta confirmar la unidad de trabajo. Los cambios de horario toman un bloqueo exclusivo en esa misma unidad para que una configuración concurrente no altere las horas usadas por una reserva en curso.
+- La API usa contratos explícitos, exige el permiso correspondiente y deriva el actor autenticado para Application. Angular puede ocultar controles según permisos, pero no constituye un límite de autorización.
+- Los eventos de auditoría de agenda se agregan en la misma unidad de trabajo que la operación. El registro es de solo anexado y no implementa Event Sourcing.
+
+La existencia del módulo no implica que toda funcionalidad conceptual del producto esté disponible. El estado del odontograma y las capacidades fuera del alcance implementado se describen en el [modelo de dominio](../domain/domain-model.md) y en el [README](../../README.md). Las decisiones de alcance, fechas UTC y locales, concurrencia PostgreSQL y auditoría se detallan en [ADR-004](decisions/ADR-004-appointment-authorization-scope.md), [ADR-005](decisions/ADR-005-appointment-time-and-concurrency.md) y [ADR-006](decisions/ADR-006-append-only-audit-events.md). Las migraciones siguen siendo una operación explícita de despliegue revisado; la API no debe aplicarlas automáticamente.

@@ -1,59 +1,31 @@
-# DentalproWeb
+# Frontend de DentalPro
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.26.
+Cliente web de DentalPro desarrollado con Angular 21. La aplicación incluye inicio de sesión, dashboard, administración de usuarios y permisos, pacientes, agenda e historia clínica. El alcance visible depende de los permisos del usuario autenticado.
 
-## Development server
+Para una instalación completa con API y PostgreSQL, seguí la [guía principal](../README.md). Este proyecto Angular también puede ejecutarse por separado para desarrollo.
 
-To start a local development server, run:
+## Requisitos
 
-```bash
-ng serve
+- Node.js 22.
+- npm 10.9.0, declarado en `package.json`.
+- Una API DentalPro disponible. En desarrollo local, el proxy `proxy.conf.json` envía `/api` a `http://localhost:5010`.
+
+## Desarrollo local
+
+Desde esta carpeta:
+
+```powershell
+npm ci
+npm start
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Abrí `http://localhost:4200`. Para ejecutar frontend y API mediante Docker Compose, la configuración usa `proxy.docker.conf.json`; ese proxy apunta al servicio `api` dentro de la red Compose.
 
-## Code scaffolding
+## Verificación
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
+```powershell
+npm test -- --watch=false
+npm run build
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+Los specs de Angular están junto a las páginas y servicios que verifican. La raíz del repositorio contiene el resto de suites y sus instrucciones en la [guía de pruebas](../docs/developer-guide/09-testing-and-debugging.md).

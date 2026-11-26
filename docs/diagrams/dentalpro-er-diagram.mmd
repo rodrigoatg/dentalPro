@@ -1,0 +1,264 @@
+erDiagram
+    %% UK: (DocumentType, DocumentNumber)
+    Patients {
+        uuid Id PK
+        text DocumentType
+        text DocumentNumber
+        text FirstName
+        text LastName
+        date DateOfBirth
+        text Phone
+        text Email
+        text Address
+        boolean IsActive
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    MedicalRecords {
+        uuid Id PK
+        uuid PatientId FK, UK
+        bigint MedicalRecordNumber UK
+        timestamptz StartedAt
+        timestamptz LastClinicalActivityAt
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    Odontograms {
+        uuid Id PK
+        uuid MedicalRecordId FK, UK
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    ClinicalEntries {
+        uuid Id PK
+        uuid MedicalRecordId FK
+        uuid DentistId FK
+        uuid AppointmentId FK
+        text Type
+        timestamptz OccurredAt
+        text Diagnosis
+        text Notes
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    %% UK: (ClinicalEntryId, VersionNumber)
+    ClinicalEntryVersions {
+        uuid Id PK
+        uuid ClinicalEntryId FK
+        integer VersionNumber
+        uuid MedicalRecordId FK
+        uuid DentistId FK
+        uuid AppointmentId FK
+        text Type
+        timestamptz OccurredAt
+        text Diagnosis
+        text Notes
+        timestamptz CreatedAt
+        uuid CreatedBy FK
+        bigint CreatedTransactionId
+        text ChangeReason
+    }
+
+    ClinicalEntryTreatments {
+        uuid ClinicalEntryId PK, FK
+        uuid TreatmentId PK, FK
+    }
+
+    ClinicalEntryVersionTreatments {
+        uuid ClinicalEntryVersionId PK, FK
+        uuid TreatmentId PK, FK
+    }
+
+    Treatments {
+        uuid Id PK
+        uuid MedicalRecordId FK
+        uuid DentistId FK
+        text Type
+        timestamptz OccurredAt
+        timestamptz RecordedAt
+        text Description
+        text Priority
+        text Status
+        boolean IsFinalized
+        timestamptz FinalizedAt
+        numeric Cost
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    TreatmentTeeth {
+        uuid TreatmentId PK, FK
+        integer ToothNumber PK
+        text Status
+        timestamptz CompletedAt
+        text Notes
+        text ResultingToothState
+    }
+
+    Appointments {
+        uuid Id PK
+        uuid PatientId FK
+        uuid DentistId FK
+        timestamptz StartDateTime
+        timestamptz EndDateTime
+        integer DurationMinutes
+        text Status
+        text Notes
+        uuid RescheduledFromAppointmentId FK, UK
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+    }
+
+    ClinicSchedules {
+        uuid Id PK
+        smallint SingletonKey UK
+        text TimeZoneId
+        integer DefaultAppointmentDurationMinutes
+        integer StartIncrementMinutes
+    }
+
+    ClinicWeeklyIntervals {
+        uuid Id PK
+        uuid ClinicScheduleId FK
+        smallint DayOfWeek
+        time Start
+        time End
+    }
+
+    %% UK: (ClinicScheduleId, Date)
+    ClinicScheduleExceptions {
+        uuid Id PK
+        uuid ClinicScheduleId FK
+        date Date
+    }
+
+    ClinicScheduleExceptionIntervals {
+        uuid Id PK
+        uuid ClinicScheduleDateExceptionId FK
+        time Start
+        time End
+    }
+
+    AspNetUsers {
+        uuid Id PK
+        varchar UserName
+        varchar NormalizedUserName UK
+        varchar Email
+        varchar NormalizedEmail
+        boolean EmailConfirmed
+        text PasswordHash
+        text SecurityStamp
+        text ConcurrencyStamp
+        text PhoneNumber
+        boolean PhoneNumberConfirmed
+        boolean TwoFactorEnabled
+        timestamptz LockoutEnd
+        boolean LockoutEnabled
+        integer AccessFailedCount
+        text FirstName
+        text LastName
+        boolean IsActive
+        timestamptz CreatedAt
+        timestamptz UpdatedAt
+        timestamptz LastLoginAt
+    }
+
+    AspNetRoles {
+        uuid Id PK
+        varchar Name
+        varchar NormalizedName UK
+        text ConcurrencyStamp
+    }
+
+    AspNetUserRoles {
+        uuid UserId PK, FK
+        uuid RoleId PK, FK
+    }
+
+    AspNetUserClaims {
+        integer Id PK
+        uuid UserId FK
+        text ClaimType
+        text ClaimValue
+    }
+
+    AspNetRoleClaims {
+        integer Id PK
+        uuid RoleId FK
+        text ClaimType
+        text ClaimValue
+    }
+
+    AspNetUserLogins {
+        text LoginProvider PK
+        text ProviderKey PK
+        text ProviderDisplayName
+        uuid UserId FK
+    }
+
+    AspNetUserTokens {
+        uuid UserId PK, FK
+        text LoginProvider PK
+        text Name PK
+        text Value
+    }
+
+    Permissions {
+        uuid Id PK
+        text Code UK
+        text Name
+        text Description
+        text Module
+    }
+
+    RolePermissions {
+        uuid RoleId PK, FK
+        uuid PermissionId PK, FK
+    }
+
+    AuditEvents {
+        uuid Id PK
+        uuid ActorId FK
+        text EntityType
+        uuid EntityId
+        text Action
+        timestamptz OccurredAt
+        uuid RelatedEntityId
+    }
+
+    Patients ||--o| MedicalRecords : has
+    MedicalRecords ||--o| Odontograms : has
+    MedicalRecords ||--o{ ClinicalEntries : records
+    MedicalRecords ||--o{ Treatments : tracks
+    AspNetUsers ||--o{ Appointments : dentist
+    Patients ||--o{ Appointments : books
+    Appointments o|--o| Appointments : rescheduled_from
+    AspNetUsers ||--o{ ClinicalEntries : records
+    Appointments o|--o{ ClinicalEntries : documents
+    ClinicalEntries ||--o{ ClinicalEntryVersions : versioned_as
+    AspNetUsers ||--o{ ClinicalEntryVersions : authored
+    AspNetUsers ||--o{ ClinicalEntryVersions : created_by
+    MedicalRecords ||--o{ ClinicalEntryVersions : snapshot_of
+    Appointments o|--o{ ClinicalEntryVersions : snapshot_appointment
+    ClinicalEntries ||--o{ ClinicalEntryTreatments : links
+    Treatments ||--o{ ClinicalEntryTreatments : linked_to
+    ClinicalEntryVersions ||--o{ ClinicalEntryVersionTreatments : snapshots
+    Treatments ||--o{ ClinicalEntryVersionTreatments : snapshot_link
+    Treatments ||--o{ TreatmentTeeth : includes
+    AspNetUsers ||--o{ Treatments : dentist
+    ClinicSchedules ||--o{ ClinicWeeklyIntervals : weekly_hours
+    ClinicSchedules ||--o{ ClinicScheduleExceptions : exceptions
+    ClinicScheduleExceptions ||--o{ ClinicScheduleExceptionIntervals : exception_hours
+    AspNetUsers ||--o{ AspNetUserRoles : membership
+    AspNetRoles ||--o{ AspNetUserRoles : assigned
+    AspNetUsers ||--o{ AspNetUserClaims : claims
+    AspNetRoles ||--o{ AspNetRoleClaims : claims
+    AspNetUsers ||--o{ AspNetUserLogins : logins
+    AspNetUsers ||--o{ AspNetUserTokens : tokens
+    AspNetRoles ||--o{ RolePermissions : grants
+    Permissions ||--o{ RolePermissions : assigned
+    AspNetUsers ||--o{ AuditEvents : actor

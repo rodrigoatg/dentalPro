@@ -1,66 +1,38 @@
-# ADR-006 — Append-Only Audit Events
+# ADR-006 — Eventos de auditoría de solo anexado
 
-## Status
+## Estado
 
-Accepted for Stage 0; implementation is pending.
+Aceptada. La persistencia y escritura están implementadas parcialmente para operaciones de agenda y registro clínico.
 
-## Context
+## Contexto
 
-The product and domain documentation require traceability for appointment
-creation, rescheduling, cancellation, confirmation and completion. The
-repository has no AuditEvent entity, table, or generic audit service yet.
-Clinical record versioning and operational audit answer different questions;
-this appointment audit must not become a replacement for clinical versioning.
+DentalPro requiere trazabilidad de operaciones relevantes. La auditoría operativa y las versiones clínicas responden preguntas distintas; la auditoría no reemplaza el historial clínico. El esquema actual incluye la tabla `AuditEvents` y un escritor de Infrastructure, pero no un agregado de Domain ni una API para consultar estos eventos.
 
-## Decision
+## Decisión
 
-- Begin with a persisted, append-only `AuditEvent` record that can be reused
-  by later modules. This is not full Event Sourcing and does not require an
-  event bus, projections, or recording every read.
-- Each event stores an event ID, actor user ID, UTC occurrence time, stable
-  action code, target type and ID, and optional related entity IDs plus small
-  structured metadata. For an appointment reschedule, metadata/related IDs
-  identify both the prior and replacement appointment.
-- The event is written in the same database transaction as the appointment
-  state changes. A failed appointment operation therefore cannot leave an
-  audit event claiming that it succeeded, and a committed operation cannot
-  omit its required event.
-- The initial event contains only information necessary to identify the
-  action and affected records. It does not duplicate patient details,
-  clinical data or appointment notes.
-- Normal application code may insert audit events but may not update or
-  delete them. Reads of audit history are subject to separate authorization
-  decisions when an endpoint is introduced.
-- Application defines the operation/actor contract; Infrastructure owns the
-  persistence implementation. Domain aggregates do not depend on the audit
-  storage mechanism.
+- Persistir eventos en `AuditEvents`, sin adoptar Event Sourcing, un bus de eventos, proyecciones ni registro de cada lectura.
+- Cada fila guarda identificador, actor, instante UTC, acción, tipo e identificador del recurso afectado y un identificador relacionado opcional. El esquema actual no almacena metadatos estructurados adicionales.
+- Escribir el evento en la misma unidad de trabajo que la operación auditada, para que el registro acompañe el resultado persistido.
+- Registrar solo los identificadores y datos necesarios para la trazabilidad; no duplicar datos clínicos ni notas de turnos.
+- Mantener la escritura en Application e Infrastructure. El código actual agrega filas y no implementa operaciones de actualización o eliminación de eventos. La lectura requiere autorización propia si se incorpora un endpoint.
+- No acoplar los agregados de Domain al mecanismo de persistencia de auditoría.
 
-## Consequences
+## Consecuencias
 
-- Appointment operations must carry the authenticated actor ID into the
-  application use case; it must be derived from the validated request
-  principal, not from client-supplied appointment data.
-- Audit write failures roll back the associated appointment change.
-- The generic record can support later patient/security/clinical events
-  without requiring a full event-sourced architecture.
-- Audit retention, export, read authorization and any legal retention period
-  remain subject to applicable regulatory and operational policy; this ADR
-  does not define them.
+- Las operaciones de agenda y clínicas implementadas transmiten el actor autenticado al escritor de auditoría.
+- La cobertura actual incluye operaciones de agenda y creación de entradas clínicas. La auditoría de pacientes y autenticación sigue pendiente.
+- Retención, exportación, autorización de lectura y plazos regulatorios requieren decisiones operativas y no quedan definidos por este ADR.
 
-## Alternatives Considered
+## Alternativas consideradas
 
-### Update the appointment row only
+### Actualizar únicamente la fila del turno
 
-Rejected because overwriting status or schedule fields cannot by itself
-preserve the actor and action history.
+Se descarta porque sobrescribir el estado o el horario no conserva por sí solo el actor y el historial de acciones.
 
-### Store complete appointment snapshots in every event
+### Guardar instantáneas completas del turno en cada evento
 
-Rejected for the initial implementation because it needlessly duplicates
-personal or clinical context. The event needs identifiers and action metadata
-to establish the trace; current appointment state remains in its aggregate.
+Se descarta porque duplica innecesariamente contexto personal o clínico. El evento conserva identificadores de trazabilidad; el estado actual permanece en su agregado.
 
-### Full Event Sourcing
+### Event Sourcing completo
 
-Not selected. The current scope needs append-only audit evidence, not replay
-of all application state from a complete event stream.
+No se selecciona. El alcance requiere evidencia de auditoría de solo anexado, no reconstruir todo el estado de la aplicación desde un flujo completo.

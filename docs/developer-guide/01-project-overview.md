@@ -9,6 +9,7 @@ DentalPro centraliza tareas de un consultorio odontológico: identidad y permiso
 | Parte | Versión/configuración actual |
 |---|---|
 | Backend | .NET / ASP.NET Core `net10.0` |
+| SDK .NET | `10.0.401` fijado en `global.json` |
 | EF Core | `10.0.12` |
 | Proveedor EF PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3` |
 | PostgreSQL Compose | `postgres:17-alpine` |
@@ -18,7 +19,7 @@ DentalPro centraliza tareas de un consultorio odontológico: identidad y permiso
 | Tests .NET | xUnit 2.9.2; MVC Testing 10.0.12 |
 | Tests Angular | builder Angular, Vitest 4.0.8, jsdom 28.0.0 |
 
-La arquitectura documentada habla de PostgreSQL 18, pero Compose ejecuta PostgreSQL 17. Esta guía describe Compose; confirmar la discrepancia antes de afirmar soporte de la versión 18.
+PostgreSQL 17 es la versión configurada y documentada para el entorno actual. `docker-compose.yml` usa la imagen `postgres:17-alpine`.
 
 ## Mapa del repositorio
 

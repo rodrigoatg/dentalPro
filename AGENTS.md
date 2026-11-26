@@ -63,6 +63,8 @@ The following capabilities are outside the current MVP and must not be implement
 
 Do not implement roadmap features simply because the domain model contains their concepts.
 
+The list above describes the MVP target, not a claim that every capability is already implemented. In the current code, patient management, appointment and clinic-schedule workflows, clinical record consultation and entry creation, user/role administration, and their corresponding Angular pages are present. The Odontogram is created empty with a patient, but editing dental pieces and their history is not implemented. Audit writing currently covers appointment operations and clinical-entry creation; patient and authentication audit events remain pending. Check the README and developer guide for the observed implementation status before describing a capability as complete.
+
 ---
 
 ## 4. Architecture
@@ -127,7 +129,7 @@ The current technology stack is:
 - ASP.NET Core 10
 - C# 14
 - Entity Framework Core 10
-- PostgreSQL 18
+- PostgreSQL 17 (`postgres:17-alpine` in Docker Compose)
 - Npgsql
 - xUnit
 
