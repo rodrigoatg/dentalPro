@@ -225,6 +225,10 @@ export class Dashboard implements OnInit {
     return this.canComplete() && (appointment.status === 'Scheduled' || appointment.status === 'Confirmed');
   }
 
+  protected canRegisterAttention(appointment: Appointment): boolean {
+    return this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
+  }
+
   protected confirmAppointment(appointment: Appointment): void {
     if (!this.canConfirmAppointment(appointment) || this.busyAppointmentId()) return;
     this.updateAppointment(appointment, () => this.appointmentsApi.confirm(appointment.appointmentId), 'Turno confirmado.');

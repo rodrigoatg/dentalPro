@@ -1,6 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
@@ -9,16 +8,20 @@ import { Dashboard } from './dashboard';
 describe('Dashboard', () => {
   let http: HttpTestingController;
   let permissions: Set<string>;
+  let currentUserId: string;
 
   beforeEach(() => {
     permissions = new Set();
+    currentUserId = 'dentist-d1';
     TestBed.configureTestingModule({
       imports: [Dashboard],
       providers: [
         provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
         { provide: AuthService, useValue: {
           hasPermission: (code: string) => permissions.has(code),
-          user: signal({ firstName: 'Ana' }),
+          canRegisterClinicalAttentionFor: (dentistId: string) =>
+            permissions.has('clinical.records.view') && permissions.has('clinical.entries.create') && currentUserId === dentistId,
+          user: () => ({ firstName: 'Ana', id: currentUserId }),
         } },
       ],
     });
@@ -174,8 +177,32 @@ describe('Dashboard', () => {
     expect(http.match('/api/appointments/dentists').length).toBe(0);
   });
 
+  it('hides dashboard destinations when their route permissions are missing', () => {
+    permissions = new Set(['users.view']);
+    const fixture = TestBed.createComponent(Dashboard);
+    fixture.detectChanges();
+
+    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('a'));
+    const destinations = links.map((link) => link.getAttribute('href'));
+    expect(destinations).toContain('/admin');
+    expect(destinations).not.toContain('/patients');
+    expect(destinations).not.toContain('/appointments');
+    expect(http.match('/api/patients/count').length).toBe(0);
+    expect(http.match('/api/appointments').length).toBe(0);
+  });
+
+  it('does not link to patient lists for clinical-only permissions without patients.view', () => {
+    permissions = new Set(['clinical.records.view']);
+    const fixture = TestBed.createComponent(Dashboard);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(Array.from(element.querySelectorAll('a')).some((link) => link.getAttribute('href') === '/patients')).toBe(false);
+    expect(element.textContent).not.toContain('Historias clínicas');
+  });
+
   it('shows only the authenticated dentist scope and allows permitted patient actions', async () => {
-    permissions = new Set(['appointments.view', 'clinical.records.view', 'patients.view', 'appointments.confirm', 'appointments.complete']);
+    permissions = new Set(['appointments.view', 'clinical.records.view', 'clinical.entries.create', 'patients.view', 'appointments.confirm', 'appointments.complete']);
     const fixture = TestBed.createComponent(Dashboard);
     fixture.detectChanges();
     http.expectOne('/api/appointments/schedule/settings').flush({
@@ -192,6 +219,9 @@ describe('Dashboard', () => {
     expect(text).toContain('AGENDA DEL ODONTÓLOGO');
     expect(text).toContain('Ficha del paciente');
     expect(text).toContain('Historia clínica');
+    const registerAttention = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.register-attention-action');
+    expect(registerAttention?.getAttribute('href'))
+      .toBe('/patients/patient-d1/medical-record?appointmentId=d1&create=1');
     const confirm = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
       .find((button) => button.textContent?.trim() === 'Confirmar');
     expect(confirm).toBeTruthy();
@@ -200,6 +230,45 @@ describe('Dashboard', () => {
     http.expectOne({ method: 'POST', url: '/api/appointments/d1/confirm' }).flush(appointment('d1', today, 'Confirmed'));
     http.expectOne((request) => request.url === '/api/appointments').flush([appointment('d1', today, 'Confirmed')]);
     await fixture.whenStable();
+  });
+
+  it('hides dashboard attention registration without create permission or for another dentist', async () => {
+    permissions = new Set(['appointments.view', 'clinical.records.view']);
+    const fixture = TestBed.createComponent(Dashboard);
+    fixture.detectChanges();
+    http.expectOne('/api/appointments/schedule/settings').flush({
+      timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15,
+    });
+    http.expectOne((request) => request.url === '/api/appointments').flush([appointment('d1', new Date().toISOString().slice(0, 10), 'Scheduled')]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.register-attention-action')).toBeNull();
+    fixture.destroy();
+
+    permissions.add('clinical.entries.create');
+    currentUserId = 'another-dentist';
+    const outOfScopeFixture = TestBed.createComponent(Dashboard);
+    outOfScopeFixture.detectChanges();
+    http.expectOne('/api/appointments/schedule/settings').flush({
+      timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15,
+    });
+    http.expectOne((request) => request.url === '/api/appointments').flush([appointment('d1', new Date().toISOString().slice(0, 10), 'Scheduled')]);
+    await outOfScopeFixture.whenStable();
+    outOfScopeFixture.detectChanges();
+    expect((outOfScopeFixture.nativeElement as HTMLElement).querySelector('.register-attention-action')).toBeNull();
+    outOfScopeFixture.destroy();
+
+    currentUserId = 'dentist-d1';
+    permissions.delete('clinical.records.view');
+    const withoutReadFixture = TestBed.createComponent(Dashboard);
+    withoutReadFixture.detectChanges();
+    http.expectOne('/api/appointments/schedule/settings').flush({
+      timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15,
+    });
+    http.expectOne((request) => request.url === '/api/appointments').flush([appointment('d1', new Date().toISOString().slice(0, 10), 'Scheduled')]);
+    await withoutReadFixture.whenStable();
+    withoutReadFixture.detectChanges();
+    expect((withoutReadFixture.nativeElement as HTMLElement).querySelector('.register-attention-action')).toBeNull();
   });
 });
 

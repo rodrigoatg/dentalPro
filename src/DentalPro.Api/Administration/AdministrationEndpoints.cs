@@ -20,6 +20,10 @@ public static class AdministrationEndpoints
             .RequirePermission(PermissionCatalog.UsersView);
         admin.MapPost("/users", CreateUserAsync)
             .RequirePermission(PermissionCatalog.UsersCreate);
+        admin.MapPut("/users/{id:guid}", UpdateUserAsync)
+            .RequirePermission(PermissionCatalog.UsersProfileManage)
+            .RequirePermission(PermissionCatalog.UsersRolesManage)
+            .RequirePermission(PermissionCatalog.UsersStatusManage);
         admin.MapPut("/users/{id:guid}/roles", SetUserRolesAsync)
             .RequirePermission(PermissionCatalog.UsersRolesManage);
         admin.MapPatch("/users/{id:guid}/status", SetUserStatusAsync)
@@ -67,6 +71,8 @@ public static class AdministrationEndpoints
         if (string.IsNullOrWhiteSpace(request.LastName)) errors[nameof(request.LastName)] = ["Last name is required."];
         if (string.IsNullOrWhiteSpace(request.Password)) errors[nameof(request.Password)] = ["Password is required."];
         if (request.Roles is null) errors[nameof(request.Roles)] = ["Roles are required."];
+        else if (request.Roles.Any(role => !SystemRoles.All.Contains(role, StringComparer.Ordinal)))
+            errors[nameof(request.Roles)] = ["One or more role names are not supported."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         var created = await users.CreateAsync(new CreateUserInput(
@@ -88,6 +94,30 @@ public static class AdministrationEndpoints
         });
         if (!TryGetUserId(principal, out var actorId)) return Results.Unauthorized();
         return Results.Ok(await users.SetRolesAsync(actorId, id, request.Roles, cancellationToken));
+    }
+
+    private static async Task<IResult> UpdateUserAsync(
+        Guid id,
+        UpdateUserRequest request,
+        IUserAdministrationService users,
+        ClaimsPrincipal principal,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.FirstName)) errors[nameof(request.FirstName)] = ["First name is required."];
+        if (string.IsNullOrWhiteSpace(request.LastName)) errors[nameof(request.LastName)] = ["Last name is required."];
+        if (!string.IsNullOrWhiteSpace(request.Email) &&
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(request.Email))
+            errors[nameof(request.Email)] = ["Email address is invalid."];
+        if (request.Roles is null) errors[nameof(request.Roles)] = ["Roles are required."];
+        if (request.IsActive is null) errors[nameof(request.IsActive)] = ["IsActive is required."];
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (!TryGetUserId(principal, out var actorId)) return Results.Unauthorized();
+
+        var updated = await users.UpdateAsync(actorId, id,
+            new UpdateUserInput(request.Email, request.FirstName!, request.LastName!, request.Roles!, request.IsActive!.Value),
+            cancellationToken);
+        return Results.Ok(updated);
     }
 
     private static async Task<IResult> SetUserStatusAsync(

@@ -34,7 +34,7 @@ public sealed class ClinicalRecordRepository(DentalProDbContext dbContext) : ICl
             .Where(x => x.MedicalRecordId == record.Id)
             .Include(x => x.Treatments).ThenInclude(x => x.Treatment).ThenInclude(x => x.Teeth)
             .Include(x => x.Versions).ThenInclude(x => x.Treatments).ThenInclude(x => x.Treatment).ThenInclude(x => x.Teeth)
-            .OrderBy(x => x.OccurredAt).ThenBy(x => x.Id)
+            .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id)
             .ToListAsync(cancellationToken);
 
         var peopleIds = entries.Select(x => x.DentistId)

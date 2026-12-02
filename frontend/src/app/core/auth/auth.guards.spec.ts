@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { routes } from '../../app.routes';
 import { AuthService } from './auth.service';
 import { authenticatedGuard, permissionGuard } from './auth.guards';
 
@@ -30,5 +31,21 @@ describe('route guards', () => {
     ));
     expect(authorized).toBe(true);
     expect(TestBed.inject(Router).serializeUrl(denied as never)).toBe('/forbidden');
+  });
+
+  it('rejects direct navigation to protected feature URLs using the configured route permissions', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), { provide: AuthService, useValue: {
+        isAuthenticated: () => true,
+        hasPermission: () => false,
+      } }],
+    });
+    const router = TestBed.inject(Router);
+    const urls = ['/patients', '/patients/patient-1', '/patients/patient-1/medical-record', '/appointments', '/admin'];
+
+    for (const url of urls) {
+      await router.navigateByUrl(url);
+      expect(router.url, url).toBe('/forbidden');
+    }
   });
 });

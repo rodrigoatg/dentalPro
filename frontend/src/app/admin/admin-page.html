@@ -17,8 +17,11 @@
     @if (loading()) { <div class="empty-state">Cargando usuarios…</div> }
     @else if (users().length === 0) { <div class="empty-state">Todavía no hay usuarios para mostrar.</div> }
     @else {
-      <div class="table-scroll"><table><thead><tr><th>CUENTA</th><th>ROLES</th><th>ESTADO</th><th>ALTA</th></tr></thead>
-        <tbody>@for (user of users(); track user.id) {
+      <label class="user-search">Buscar usuario<input type="search" [value]="searchText()" (input)="searchText.set($any($event.target).value)" placeholder="Usuario, nombre, apellido o email" />
+        @if (searchText()) { <button class="text-button" type="button" (click)="searchText.set('')">Limpiar</button> }</label>
+      @if (visibleUsers().length === 0) { <div class="empty-state">No se encontraron usuarios con ese criterio.</div> }
+      @else { <div class="table-scroll"><table><thead><tr><th>CUENTA</th><th>ROLES</th><th>ESTADO</th><th>ALTA</th><th>ACCIONES</th></tr></thead>
+        <tbody>@for (user of visibleUsers(); track user.id) {
           <tr><td><strong>{{ user.firstName }} {{ user.lastName }}</strong><small>{{ user.userName }} · {{ user.email || 'Sin email' }}</small></td>
             <td><div class="role-checks">@for (role of roles(); track role.id) {
               <label><input type="checkbox" [checked]="user.roles.includes(role.name)" [disabled]="!canEditUserRoles() || userBusy(user.id)"
@@ -26,8 +29,8 @@
             }</div></td>
             <td><span class="status" [class.inactive]="!user.isActive">{{ user.isActive ? 'Activo' : 'Inactivo' }}</span>
               @if (canManageUserStatus) { <button class="text-button" [disabled]="userBusy(user.id)" (click)="toggleUserStatus(user)">{{ user.isActive ? 'Desactivar' : 'Activar' }}</button> }
-            </td><td>{{ user.createdAt.slice(0, 10) }}</td></tr>
-        }</tbody></table></div>
+            </td><td>{{ user.createdAt.slice(0, 10) }}</td><td>@if (canEditUsers) { <button class="text-button" [disabled]="userBusy(user.id)" (click)="openEditForm(user)">Editar</button> }</td></tr>
+        }</tbody></table></div> }
     }
   </section>
 }
@@ -71,24 +74,40 @@
 @if (userFormVisible()) {
   <div class="modal-backdrop" (click)="userFormVisible.set(false)">
     <section class="user-modal" role="dialog" aria-modal="true" aria-labelledby="create-user-title" (click)="$event.stopPropagation()">
-      <header class="panel-heading"><div><span class="eyebrow">NUEVA CUENTA</span><h2 id="create-user-title">Crear usuario</h2></div>
-        <button class="close-button" (click)="userFormVisible.set(false)" aria-label="Cerrar">&times;</button>
+      <header class="panel-heading"><div><span class="eyebrow">{{ editingUser() ? 'CUENTA EXISTENTE' : 'NUEVA CUENTA' }}</span><h2 id="create-user-title">{{ editingUser() ? 'Editar usuario' : 'Crear usuario' }}</h2></div>
+        <button class="close-button" type="button" (click)="userFormVisible.set(false)" aria-label="Cerrar">&times;</button>
       </header>
+      @if (modalError()) { <div class="notice notice-error modal-notice" role="alert">{{ modalError() }}</div> }
+      @if (!editingUser()) {
       <form [formGroup]="createForm" (ngSubmit)="createUser()" novalidate>
         <div class="form-grid">
-          <label>Usuario<input formControlName="userName" autocomplete="off" /></label>
-          <label>Email<input formControlName="email" type="email" /></label>
-          <label>Nombre<input formControlName="firstName" /></label>
-          <label>Apellido<input formControlName="lastName" /></label>
-          <label class="full">Contraseña inicial<input formControlName="password" type="password" autocomplete="new-password" /></label>
+          <label [class.invalid-field]="createForm.controls.userName.invalid && createForm.controls.userName.touched">Usuario<input formControlName="userName" autocomplete="off" /></label>
+          <label [class.invalid-field]="createForm.controls.email.invalid && createForm.controls.email.touched">Email<input formControlName="email" type="email" /></label>
+          <label [class.invalid-field]="createForm.controls.firstName.invalid && createForm.controls.firstName.touched">Nombre<input formControlName="firstName" /></label>
+          <label [class.invalid-field]="createForm.controls.lastName.invalid && createForm.controls.lastName.touched">Apellido<input formControlName="lastName" /></label>
+          <label class="full" [class.invalid-field]="createForm.controls.password.invalid && createForm.controls.password.touched">Contraseña inicial<input formControlName="password" type="password" autocomplete="new-password" /></label>
         </div>
+        <small class="form-hint">Mínimo 6 caracteres, con al menos una mayúscula, una minúscula, un número y un carácter especial.</small>
         <fieldset><legend>Roles iniciales</legend><div class="role-checks">@for (role of roles(); track role.id) {
           <label><input type="checkbox" (change)="toggleCreateRole(role.name, $any($event.target).checked)" />{{ role.name }}</label>
         }</div></fieldset>
-        @if (createForm.invalid && createForm.touched) { <small class="form-hint">Completá usuario, nombre, apellido y una contraseña de al menos 8 caracteres.</small> }
+        @if (createForm.invalid && createForm.touched) { <small class="form-hint">Revisá los campos marcados y los requisitos de contraseña.</small> }
         <footer class="panel-footer"><button class="button button-quiet" type="button" (click)="userFormVisible.set(false)">Cancelar</button>
           <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Creando…' : 'Crear cuenta' }}</button></footer>
       </form>
+      } @else {
+      <form [formGroup]="editForm" (ngSubmit)="saveUser()" novalidate>
+        <div class="form-grid"><label>Usuario<input formControlName="userName" readonly /></label>
+          <label [class.invalid-field]="editForm.controls.email.invalid && editForm.controls.email.touched">Email<input formControlName="email" type="email" /></label>
+          <label [class.invalid-field]="editForm.controls.firstName.invalid && editForm.controls.firstName.touched">Nombre<input formControlName="firstName" /></label>
+          <label [class.invalid-field]="editForm.controls.lastName.invalid && editForm.controls.lastName.touched">Apellido<input formControlName="lastName" /></label></div>
+        <fieldset><legend>Roles</legend><div class="role-checks">@for (role of roles(); track role.id) {
+          <label><input type="checkbox" [checked]="selectedCreateRoles().includes(role.name)" (change)="toggleCreateRole(role.name, $any($event.target).checked)" />{{ role.name }}</label>
+        }</div></fieldset>
+        <label class="active-check"><input type="checkbox" formControlName="isActive" /> Cuenta activa</label>
+        <footer class="panel-footer"><button class="button button-quiet" type="button" (click)="userFormVisible.set(false)">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar cambios' }}</button></footer>
+      </form> }
     </section>
   </div>
 }

@@ -36,7 +36,8 @@
 .patient-name { color:#2b4559; font-size:10px; line-height:1.35; }
 .dentist-name { color:#7b8993; font-size:9px; }
 .appointment-notes { display:-webkit-box; overflow:hidden; color:#7d8c94; font-size:8px; line-height:1.35; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
-.clinical-record-link { color:#26796f; font-size:10px; font-weight:650; text-decoration:none; }
+.clinical-record-link, .clinical-register-link { color:#26796f; font-size:10px; font-weight:650; text-decoration:none; }
+.clinical-register-link { color:#17665d; }
 .status-badge { align-self:flex-start; padding:3px 6px; border-radius:10px; color:var(--appointment-scheduled-text); background:#ffebc2; font-size:8px; }
 .appointment-card.confirmed .status-badge { color:var(--appointment-confirmed-text); background:#d9eaff; }
 .appointment-card.completed .status-badge { color:var(--appointment-completed-text); background:#d9efdf; }

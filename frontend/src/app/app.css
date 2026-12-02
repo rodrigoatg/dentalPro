@@ -110,31 +110,6 @@
   color: #a6dacf;
   font-size: 19px;
 }
-.modules-label {
-  margin-top: 29px;
-}
-.pending-nav {
-  min-height: 38px;
-  color: #8499a7;
-  font-size: 10px;
-}
-.pending-icon {
-  display: grid;
-  place-items: center;
-  width: 17px;
-  color: #809aa8;
-  font-size: 14px;
-}
-.pending-nav small {
-  margin-left: auto;
-  padding: 4px 5px;
-  border: 1px solid #ffffff13;
-  border-radius: 4px;
-  color: #8fa5b1;
-  font-size: 6px;
-  font-weight: 750;
-  letter-spacing: 0.4px;
-}
 .sidebar-bottom {
   margin-top: auto;
 }

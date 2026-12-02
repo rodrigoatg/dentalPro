@@ -69,6 +69,59 @@ public sealed class IdentityUserAdministrationService(
         return await ToSummaryAsync(user);
     }
 
+    public async Task<UserSummary> UpdateAsync(
+        Guid actorId,
+        Guid targetUserId,
+        UpdateUserInput input,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateRoles(input.Roles);
+        using var administratorMutation = await LastAdministratorMutationGate.AcquireAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            var user = await userManager.FindByIdAsync(targetUserId.ToString())
+                ?? throw new AdministrationNotFoundException("User was not found.");
+            var email = string.IsNullOrWhiteSpace(input.Email) ? null : input.Email.Trim();
+            if (email is not null)
+            {
+                var existing = await userManager.FindByEmailAsync(email);
+                if (existing is not null && existing.Id != user.Id)
+                    throw new AdministrationConflictException("That email address is already assigned to another account.");
+            }
+
+            var currentRoles = (await userManager.GetRolesAsync(user)).ToHashSet(StringComparer.Ordinal);
+            var requestedRoles = input.Roles.ToHashSet(StringComparer.Ordinal);
+            var removesAdministrator = user.IsActive && currentRoles.Contains(SystemRoles.Administrator) &&
+                (!input.IsActive || !requestedRoles.Contains(SystemRoles.Administrator));
+            if (removesAdministrator && await CountActiveAdministratorsAsync(cancellationToken) <= 1)
+                throw new AdministrationConflictException("The last active Administrator cannot be demoted or deactivated.");
+            if (actorId == targetUserId && currentRoles.Contains(SystemRoles.Administrator) &&
+                (!input.IsActive || !requestedRoles.Contains(SystemRoles.Administrator)))
+                throw new AdministrationConflictException("An Administrator cannot demote or deactivate their own account.");
+
+            var remove = currentRoles.Except(requestedRoles, StringComparer.Ordinal).ToArray();
+            var add = requestedRoles.Except(currentRoles, StringComparer.Ordinal).ToArray();
+            var securityStateChanged = remove.Length > 0 || add.Length > 0 || user.IsActive != input.IsActive;
+            if (remove.Length > 0) EnsureIdentitySuccess(await userManager.RemoveFromRolesAsync(user, remove));
+            if (add.Length > 0) EnsureIdentitySuccess(await userManager.AddToRolesAsync(user, add));
+            user.Email = email;
+            user.FirstName = input.FirstName.Trim();
+            user.LastName = input.LastName.Trim();
+            user.IsActive = input.IsActive;
+            user.UpdatedAt = DateTimeOffset.UtcNow;
+            if (securityStateChanged)
+                EnsureIdentitySuccess(await userManager.UpdateSecurityStampAsync(user));
+            EnsureIdentitySuccess(await userManager.UpdateAsync(user));
+            await transaction.CommitAsync(cancellationToken);
+            return await ToSummaryAsync(user);
+        }
+        catch (Exception exception) when (IsSerializationFailure(exception))
+        {
+            throw new AdministrationConflictException("The administrator assignment changed concurrently. Retry the operation.");
+        }
+    }
+
     public async Task<UserSummary> SetRolesAsync(
         Guid actorId,
         Guid targetUserId,

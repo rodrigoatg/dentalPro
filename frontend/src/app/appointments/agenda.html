@@ -10,7 +10,7 @@
   @if (scheduleError()) { <div class="notice notice-warning" role="status">{{ scheduleError() }} @if (canScheduleManage()) { <button type="button" (click)="openScheduleEditor()">Configurar horarios</button> }</div> }
   @if (error()) { <div class="notice notice-error" role="alert">{{ error() }}<button type="button" (click)="loadReferenceData()">Reintentar</button></div> }
   @if (message()) { <div class="notice notice-success" role="status">{{ message() }}<button type="button" (click)="message.set('')">Cerrar</button></div> }
-  @if (patientFilterId) { <p class="notice">Agenda filtrada por paciente. <a routerLink="/appointments">Ver agenda completa</a></p> }
+  @if (patientFilterId()) { <p class="notice">Agenda filtrada por paciente. <button type="button" class="text-button" (click)="clearPatientFilter()">Ver agenda completa</button></p> }
 
   <section class="calendar-panel" aria-label="Agenda semanal">
     <div class="calendar-toolbar">
@@ -32,6 +32,7 @@
               @if (appointment.notes) { <span class="appointment-notes">{{ appointment.notes }}</span> }
               <span class="status-badge">{{ statusLabel(appointment.status) }}</span>
               @if (canViewClinicalRecords()) { <a class="clinical-record-link" [routerLink]="['/patients', appointment.patientId, 'medical-record']" [queryParams]="{ appointmentId: appointment.appointmentId }">Historia clínica</a> }
+              @if (canRegisterAttention(appointment)) { <a class="clinical-register-link" [routerLink]="['/patients', appointment.patientId, 'medical-record']" [queryParams]="{ appointmentId: appointment.appointmentId, create: '1' }">Registrar atención</a> }
               @if (canReschedule(appointment) || canCancel(appointment) || canConfirm(appointment) || canComplete(appointment)) {
                 <div class="card-actions">
                   @if (canReschedule(appointment)) { <button type="button" (click)="openReschedule(appointment)">Reprogramar</button> }

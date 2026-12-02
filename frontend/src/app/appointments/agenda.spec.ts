@@ -1,6 +1,6 @@
-import { of } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { AuthService } from '../core/auth/auth.service';
 import { AppointmentsApiService } from '../core/appointments/appointments-api.service';
@@ -10,11 +10,22 @@ import { Agenda } from './agenda';
 
 describe('Agenda', () => {
   const permissions = new Set<string>();
-  const authMock = { hasPermission: (permission: string) => permissions.has(permission) };
+  let currentUserId = 'dentist-1';
+  const authMock = {
+    hasPermission: (permission: string) => permissions.has(permission),
+    user: () => ({ id: currentUserId }),
+    canRegisterClinicalAttentionFor: (dentistId: string) =>
+      permissions.has('clinical.records.view') && permissions.has('clinical.entries.create') && currentUserId === dentistId,
+  };
   let patientSearchCalls: (string | undefined)[];
   let patientDirectory: PatientListItem[];
+  let appointmentListCalls: { from: string; to: string; dentistId?: string }[];
+  let appointmentListImpl: (from: string, to: string, dentistId?: string) => Observable<any[]>;
   const apiMock = {
-    list: () => of([]), dentists: () => of([]), scheduleSettings: () => of({ timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
+    list: (from: string, to: string, dentistId?: string) => {
+      appointmentListCalls.push({ from, to, dentistId });
+      return appointmentListImpl(from, to, dentistId);
+    }, dentists: () => of([]), scheduleSettings: () => of({ timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
     schedule: () => of({ id: 's1', timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15, weeklyIntervals: [], dateExceptions: [] }),
     availability: () => of({ availableIntervals: [], defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
   };
@@ -27,7 +38,10 @@ describe('Agenda', () => {
 
   beforeEach(async () => {
     permissions.clear();
+    currentUserId = 'dentist-1';
     patientSearchCalls = [];
+    appointmentListCalls = [];
+    appointmentListImpl = () => of([]);
     patientDirectory = [];
     await TestBed.configureTestingModule({
       imports: [Agenda],
@@ -58,6 +72,123 @@ describe('Agenda', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Nuevo turno');
     expect(text).toContain('Configurar horarios');
+  });
+
+  it('reloads the selected period when the patient query filter is removed and preserves the authenticated dentist scope', async () => {
+    const appointment = (id: string, patientId: string) => ({
+      appointmentId: id, patientId, patientFirstName: 'Ana', patientLastName: 'Paz',
+      dentistId: currentUserId, dentistFirstName: 'Eva', dentistLastName: 'Sol',
+      startDateTime: '2026-12-14T15:00:00Z', endDateTime: '2026-12-14T15:30:00Z', durationMinutes: 30,
+      status: 'Scheduled', notes: null, rescheduledFromAppointmentId: null,
+      createdAt: '2026-12-14T12:00:00Z', updatedAt: '2026-12-14T12:00:00Z',
+    });
+    const allAppointments = [appointment('for-patient-1', 'patient-1'), appointment('for-patient-2', 'patient-2')];
+    appointmentListImpl = () => of(allAppointments);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/appointments?patientId=patient-1&view=week', Agenda);
+    const component = harness.routeDebugElement!.componentInstance as unknown as {
+      weekStart: { set(value: string): void };
+      patientFilterId: () => string | null;
+      weekDays: () => { appointments: { appointmentId: string }[] }[];
+      loadAppointments(): void;
+    };
+    component.weekStart.set('2026-12-14');
+    harness.fixture.detectChanges(false);
+    expect(component.patientFilterId()).toBe('patient-1');
+    expect(component.weekDays()[0].appointments.map(item => item.appointmentId)).toEqual(['for-patient-1']);
+    component.loadAppointments();
+    const callCount = appointmentListCalls.length;
+
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('.notice button')!.click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges(false);
+
+    expect(component.patientFilterId()).toBeNull();
+    const currentUrl = TestBed.inject(Router).url;
+    expect(currentUrl).toContain('view=week');
+    expect(currentUrl).not.toContain('patientId=');
+    expect(appointmentListCalls).toHaveLength(callCount + 1);
+    expect(appointmentListCalls.at(-1)).toMatchObject({ dentistId: undefined });
+    expect(appointmentListCalls.at(-1)!.from).toBe(appointmentListCalls[callCount - 1].from);
+    expect(appointmentListCalls.at(-1)!.to).toBe(appointmentListCalls[callCount - 1].to);
+    expect(currentUserId).toBe('dentist-1');
+    expect(component.weekDays()[0].appointments.map(item => item.appointmentId)).toEqual(['for-patient-1', 'for-patient-2']);
+  });
+
+  it('does not let a slower obsolete appointment response overwrite the newest request', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/appointments', Agenda);
+    const pending: Subject<any[]>[] = [];
+    appointmentListImpl = () => {
+      const response = new Subject<any[]>();
+      pending.push(response);
+      return response;
+    };
+    const component = harness.routeDebugElement!.componentInstance as unknown as {
+      loadAppointments(): void;
+      appointments: { (): any[] };
+    };
+    component.loadAppointments();
+    component.loadAppointments();
+    pending[1].next([{ appointmentId: 'latest' }]);
+    pending[0].next([{ appointmentId: 'obsolete' }]);
+    expect(component.appointments().map(item => item.appointmentId)).toEqual(['latest']);
+  });
+
+  it('shows patient and clinical navigation from an appointment only with their permissions', () => {
+    const renderAppointment = (permissionCodes: string[]) => {
+      permissions.clear();
+      permissionCodes.forEach((permission) => permissions.add(permission));
+      const fixture = TestBed.createComponent(Agenda);
+      fixture.detectChanges();
+      const page = fixture.componentInstance as unknown as {
+        appointments: { set(value: object[]): void };
+        settings: { set(value: { timeZoneId: string; defaultAppointmentDurationMinutes: number; startIncrementMinutes: number }): void };
+        weekStart: () => string;
+      };
+      page.settings.set({ timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 });
+      const date = page.weekStart();
+      page.appointments.set([{
+        appointmentId: 'appointment-1', patientId: 'patient-1', patientFirstName: 'Ana', patientLastName: 'Paz',
+        dentistId: 'dentist-1', dentistFirstName: 'Eva', dentistLastName: 'Sol',
+        startDateTime: `${date}T15:00:00Z`, endDateTime: `${date}T15:30:00Z`, durationMinutes: 30,
+        status: 'Scheduled', notes: null, rescheduledFromAppointmentId: null,
+        createdAt: `${date}T12:00:00Z`, updatedAt: `${date}T12:00:00Z`,
+      }]);
+      fixture.detectChanges(false);
+      return { fixture, element: fixture.nativeElement as HTMLElement };
+    };
+
+    const withoutPatientOrClinicalAccess = renderAppointment(['appointments.view']);
+    expect(withoutPatientOrClinicalAccess.element.querySelector('a.patient-name')).toBeNull();
+    expect(withoutPatientOrClinicalAccess.element.querySelector('.clinical-record-link')).toBeNull();
+    expect(withoutPatientOrClinicalAccess.element.querySelector('.clinical-register-link')).toBeNull();
+    withoutPatientOrClinicalAccess.fixture.destroy();
+
+    const withPatientAndClinicalAccess = renderAppointment([
+      'appointments.view', 'patients.view', 'clinical.records.view', 'clinical.entries.create',
+    ]);
+    expect(withPatientAndClinicalAccess.element.querySelector('a.patient-name')?.getAttribute('href')).toBe('/patients/patient-1');
+    expect(withPatientAndClinicalAccess.element.querySelector('.clinical-record-link')?.getAttribute('href'))
+      .toBe('/patients/patient-1/medical-record?appointmentId=appointment-1');
+    expect(withPatientAndClinicalAccess.element.querySelector('.clinical-register-link')?.getAttribute('href'))
+      .toBe('/patients/patient-1/medical-record?appointmentId=appointment-1&create=1');
+    withPatientAndClinicalAccess.fixture.destroy();
+
+    const withoutCreateAccess = renderAppointment(['appointments.view', 'clinical.records.view']);
+    expect(withoutCreateAccess.element.querySelector('.clinical-register-link')).toBeNull();
+    withoutCreateAccess.fixture.destroy();
+
+    const withoutReadAccess = renderAppointment(['appointments.view', 'clinical.entries.create']);
+    expect(withoutReadAccess.element.querySelector('.clinical-register-link')).toBeNull();
+    withoutReadAccess.fixture.destroy();
+
+    currentUserId = 'another-dentist';
+    const outsideDentistScope = renderAppointment([
+      'appointments.view', 'clinical.records.view', 'clinical.entries.create',
+    ]);
+    expect(outsideDentistScope.element.querySelector('.clinical-register-link')).toBeNull();
+    outsideDentistScope.fixture.destroy();
   });
 
   it('opens the existing creation dialog from the dashboard deep link with the selected date', async () => {

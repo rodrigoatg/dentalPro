@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { catchError, debounceTime, distinctUntilChanged, finalize, forkJoin, of, Subject, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, finalize, forkJoin, map, of, Subject, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../core/auth/auth.service';
 import { AppointmentsApiService } from '../core/appointments/appointments-api.service';
@@ -11,7 +11,7 @@ import {
 } from '../core/appointments/appointment.models';
 import { PatientListItem } from '../core/patients/patient.models';
 import { PatientsApiService } from '../core/patients/patients-api.service';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 interface AppointmentDay { date: string; label: string; appointments: Appointment[]; }
 interface StartOption { value: string; label: string; }
@@ -29,7 +29,9 @@ export class Agenda implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
-  protected readonly patientFilterId = this.route.snapshot.queryParamMap.get('patientId');
+  private readonly router = inject(Router);
+  protected readonly patientFilterId = signal(this.route.snapshot.queryParamMap.get('patientId'));
+  private appointmentLoadVersion = 0;
   private readonly viewPermission = 'appointments.view';
   protected readonly appointments = signal<Appointment[]>([]);
   protected readonly patients = signal<PatientListItem[]>([]);
@@ -76,7 +78,7 @@ export class Agenda implements OnInit {
     return Array.from({ length: 7 }, (_, index) => {
       const date = this.addDays(this.weekStart(), index);
       const dayAppointments = this.appointments()
-        .filter((appointment) => !this.patientFilterId || appointment.patientId === this.patientFilterId)
+        .filter((appointment) => !this.patientFilterId() || appointment.patientId === this.patientFilterId())
         .filter((appointment) => this.dateInZone(appointment.startDateTime, zone) === date)
         .sort((a, b) => a.startDateTime.localeCompare(b.startDateTime));
       return { date, label: this.dayLabel(date), appointments: dayAppointments };
@@ -86,8 +88,20 @@ export class Agenda implements OnInit {
   protected readonly canCreate = () => this.auth.hasPermission('appointments.create') && this.settings() !== null;
   protected readonly canViewClinicalRecords = () => this.auth.hasPermission('clinical.records.view');
   protected readonly canViewPatients = () => this.auth.hasPermission('patients.view');
+  protected canRegisterAttention(appointment: Appointment): boolean {
+    return this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
+  }
 
   ngOnInit(): void {
+    this.route.queryParamMap.pipe(
+      map((params) => params.get('patientId')),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((patientId) => {
+      if (this.patientFilterId() === patientId) return;
+      this.patientFilterId.set(patientId);
+      this.loadAppointments();
+    });
     this.patientSearchTerms.pipe(
       debounceTime(250),
       distinctUntilChanged(),
@@ -114,17 +128,15 @@ export class Agenda implements OnInit {
     this.loading.set(true);
     this.error.set('');
     forkJoin({
-      appointments: this.api.list(this.queryFrom(), this.queryTo()),
       dentists: this.auth.hasPermission('appointments.create') ? this.api.dentists() : of([]),
     })
       .subscribe({
-        next: ({ appointments, dentists }) => {
-          this.appointments.set(appointments);
+        next: ({ dentists }) => {
           this.dentists.set(dentists);
-          this.loading.set(false);
         },
         error: (error: HttpErrorResponse) => { this.error.set(this.errorMessage(error)); this.loading.set(false); },
       });
+    this.loadAppointments();
     this.api.scheduleSettings().subscribe({
       next: (settings) => {
         this.settings.set(settings);
@@ -144,10 +156,27 @@ export class Agenda implements OnInit {
   }
 
   protected loadAppointments(): void {
+    const requestVersion = ++this.appointmentLoadVersion;
     this.loading.set(true);
     this.api.list(this.queryFrom(), this.queryTo()).subscribe({
-      next: (appointments) => { this.appointments.set(appointments); this.loading.set(false); },
-      error: (error: HttpErrorResponse) => { this.error.set(this.errorMessage(error)); this.loading.set(false); },
+      next: (appointments) => {
+        if (requestVersion !== this.appointmentLoadVersion) return;
+        this.appointments.set(appointments);
+        this.loading.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestVersion !== this.appointmentLoadVersion) return;
+        this.error.set(this.errorMessage(error));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected clearPatientFilter(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { patientId: null },
+      queryParamsHandling: 'merge',
     });
   }
 

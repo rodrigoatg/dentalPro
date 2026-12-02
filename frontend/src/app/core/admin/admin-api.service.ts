@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { CreateUserRequest, PermissionDefinition, RolePermissionSummary, RoleSummary, UserSummary } from './admin.models';
+import { CreateUserRequest, PermissionDefinition, RolePermissionSummary, RoleSummary, UpdateUserRequest, UserSummary } from './admin.models';
 
 @Injectable({ providedIn: 'root' })
 export class AdminApiService {
@@ -14,6 +14,10 @@ export class AdminApiService {
 
   createUser(request: CreateUserRequest): Observable<UserSummary> {
     return this.http.post<UserSummary>(`${this.base}/users`, request);
+  }
+
+  updateUser(id: string, request: UpdateUserRequest): Observable<UserSummary> {
+    return this.http.put<UserSummary>(`${this.base}/users/${encodeURIComponent(id)}`, request);
   }
 
   setUserRoles(id: string, roles: string[]): Observable<UserSummary> {

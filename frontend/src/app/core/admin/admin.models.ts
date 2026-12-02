@@ -37,3 +37,11 @@ export interface CreateUserRequest {
   password: string;
   roles: string[];
 }
+
+export interface UpdateUserRequest {
+  email: string | null;
+  firstName: string;
+  lastName: string;
+  roles: string[];
+  isActive: boolean;
+}

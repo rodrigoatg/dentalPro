@@ -23,6 +23,11 @@ describe('AdminApiService', () => {
     const createRequest = http.expectOne('/api/admin/users');
     expect(createRequest.request.method).toBe('POST');
     expect(createRequest.request.body).toEqual(create);
+    const update = { email: 'new@example.test', firstName: 'Ana', lastName: 'Perez', roles: ['Dentist'], isActive: true };
+    service.updateUser('user-id', update).subscribe();
+    const updateRequest = http.expectOne('/api/admin/users/user-id');
+    expect(updateRequest.request.method).toBe('PUT');
+    expect(updateRequest.request.body).toEqual(update);
     service.setUserRoles('user-id', ['Dentist', 'Receptionist']).subscribe();
     expect(http.expectOne('/api/admin/users/user-id/roles').request.body).toEqual({ roles: ['Dentist', 'Receptionist'] });
     service.setUserStatus('user-id', false).subscribe();

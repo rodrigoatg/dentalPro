@@ -3,7 +3,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../core/auth/auth.service';
 import { AdminApiService } from '../core/admin/admin-api.service';
-import { CreateUserRequest, PermissionDefinition, RolePermissionSummary, RoleSummary, UserSummary } from '../core/admin/admin.models';
+import { CreateUserRequest, PermissionDefinition, RolePermissionSummary, RoleSummary, UpdateUserRequest, UserSummary } from '../core/admin/admin.models';
 
 type AdminTab = 'users' | 'roles' | 'permissions';
 
@@ -28,20 +28,31 @@ export class AdminPage implements OnInit {
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   protected readonly userFormVisible = signal(false);
+  protected readonly editingUser = signal<UserSummary | null>(null);
+  protected readonly searchText = signal('');
+  protected readonly modalError = signal('');
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   protected readonly busyUserIds = signal<ReadonlySet<string>>(new Set());
   protected readonly createForm = this.formBuilder.nonNullable.group({
     userName: ['', Validators.required],
-    email: [''],
+    email: ['', Validators.email],
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
-    password: ['', [Validators.required, Validators.minLength(8)]],
+    password: ['', [Validators.required, Validators.minLength(6), Validators.pattern('(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).*')]],
+  });
+  protected readonly editForm = this.formBuilder.nonNullable.group({
+    userName: [{ value: '', disabled: true }], email: ['', Validators.email], firstName: ['', Validators.required],
+    lastName: ['', Validators.required], isActive: [true],
   });
 
   protected get canViewUsers(): boolean { return this.auth.hasPermission('users.view'); }
   protected get canCreateUsers(): boolean { return this.auth.hasPermission('users.create'); }
   protected get canManageUserRoles(): boolean { return this.auth.hasPermission('users.roles.manage'); }
+  protected get canManageUserProfiles(): boolean { return this.auth.hasPermission('users.profile.manage'); }
+  protected get canEditUsers(): boolean {
+    return this.canManageUserProfiles;
+  }
   protected get canManageUserStatus(): boolean { return this.auth.hasPermission('users.status.manage'); }
   protected get canViewRoles(): boolean { return this.auth.hasPermission('roles.view'); }
   protected get canManageRolePermissions(): boolean { return this.auth.hasPermission('roles.permissions.manage'); }
@@ -77,10 +88,43 @@ export class AdminPage implements OnInit {
   }
 
   protected openCreateForm(): void {
+    this.editingUser.set(null);
     this.createForm.reset();
     this.selectedCreateRoles.set([]);
     this.errorMessage.set('');
+    this.modalError.set('');
     this.userFormVisible.set(true);
+  }
+
+  protected openEditForm(user: UserSummary): void {
+    this.editingUser.set(user);
+    this.editForm.reset({ userName: user.userName, email: user.email ?? '', firstName: user.firstName,
+      lastName: user.lastName, isActive: user.isActive });
+    this.selectedCreateRoles.set([...user.roles]);
+    this.modalError.set('');
+    this.userFormVisible.set(true);
+  }
+
+  protected visibleUsers(): UserSummary[] {
+    const query = this.searchText().trim().toLocaleLowerCase();
+    if (!query) return this.users();
+    return this.users().filter(user => [user.userName, user.firstName, user.lastName, user.email ?? '']
+      .some(value => value.toLocaleLowerCase().includes(query)));
+  }
+
+  protected saveUser(): void {
+    const user = this.editingUser();
+    if (!user) { this.createUser(); return; }
+    if (this.editForm.invalid) { this.editForm.markAllAsTouched(); return; }
+    const values = this.editForm.getRawValue();
+    const request: UpdateUserRequest = { email: values.email.trim() || null, firstName: values.firstName,
+      lastName: values.lastName, roles: this.selectedCreateRoles(), isActive: values.isActive };
+    this.saving.set(true); this.modalError.set('');
+    this.api.updateUser(user.id, request).subscribe({
+      next: updated => { this.replaceUser(updated); this.userFormVisible.set(false); this.saving.set(false);
+        this.successMessage.set(`Se actualizó la cuenta ${updated.userName}.`); },
+      error: (error: HttpErrorResponse) => { this.modalError.set(this.apiError(error)); this.saving.set(false); this.loadUsers(); },
+    });
   }
 
   protected toggleCreateRole(roleName: string, checked: boolean): void {
@@ -102,6 +146,7 @@ export class AdminPage implements OnInit {
     };
     this.saving.set(true);
     this.errorMessage.set('');
+    this.modalError.set('');
     this.api.createUser(request).subscribe({
       next: (user) => {
         this.users.update((current) => [user, ...current]);
@@ -109,7 +154,7 @@ export class AdminPage implements OnInit {
         this.saving.set(false);
         this.successMessage.set(`Se creó la cuenta ${user.userName}.`);
       },
-      error: (error: HttpErrorResponse) => { this.errorMessage.set(this.apiError(error)); this.saving.set(false); },
+      error: (error: HttpErrorResponse) => { this.modalError.set(this.apiError(error)); this.saving.set(false); },
     });
   }
 

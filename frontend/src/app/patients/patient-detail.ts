@@ -25,6 +25,7 @@ export class PatientDetail implements OnInit {
   protected readonly message = signal('');
   protected readonly canEdit = () => this.auth.hasPermission('patients.update');
   protected readonly canViewClinical = () => this.auth.hasPermission('clinical.records.view');
+  protected readonly canViewAppointments = () => this.auth.hasPermission('appointments.view');
   protected readonly form = this.fb.nonNullable.group({
     documentType: ['', [Validators.required, Validators.pattern(/\S/)]], documentNumber: ['', [Validators.required, Validators.pattern(/\S/)]],
     firstName: ['', [Validators.required, Validators.pattern(/\S/)]],

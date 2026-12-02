@@ -10,7 +10,7 @@
     </header>
     <nav class="patient-links">
       @if (canViewClinical()) { <a [routerLink]="['/patients', current.id, 'medical-record']">Historia clínica</a> }
-      <a [routerLink]="['/appointments']" [queryParams]="{ patientId: current.id }">Consultar turnos</a>
+      @if (canViewAppointments()) { <a [routerLink]="['/appointments']" [queryParams]="{ patientId: current.id }">Consultar turnos</a> }
     </nav>
     @if (editing()) {
       <form [formGroup]="form" (ngSubmit)="save()">

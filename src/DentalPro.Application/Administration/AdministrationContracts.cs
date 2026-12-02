@@ -38,6 +38,9 @@ public sealed record CreateUserInput(
     string Password,
     IReadOnlyCollection<string> Roles);
 
+public sealed record UpdateUserInput(
+    string? Email, string FirstName, string LastName, IReadOnlyCollection<string> Roles, bool IsActive);
+
 public interface IUserAdministrationService
 {
     Task<CurrentUserSummary?> GetCurrentAsync(Guid userId, CancellationToken cancellationToken = default);
@@ -45,6 +48,8 @@ public interface IUserAdministrationService
     Task<IReadOnlyList<UserSummary>> ListAsync(CancellationToken cancellationToken = default);
 
     Task<UserSummary> CreateAsync(CreateUserInput input, CancellationToken cancellationToken = default);
+
+    Task<UserSummary> UpdateAsync(Guid actorId, Guid targetUserId, UpdateUserInput input, CancellationToken cancellationToken = default);
 
     Task<UserSummary> SetRolesAsync(
         Guid actorId,

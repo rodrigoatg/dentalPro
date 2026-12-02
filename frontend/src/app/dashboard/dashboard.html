@@ -29,7 +29,7 @@
         @if (patientsLoading()) { <span class="skeleton" aria-label="Cargando"></span> }
         @else if (patientsError()) { <p class="inline-error" role="alert">{{ patientsError() }}</p> }
         @else { <strong class="metric-value">{{ patientsCount() ?? '—' }}</strong> }
-        <a routerLink="/patients">Ver pacientes <span aria-hidden="true">&rarr;</span></a>
+        @if (canViewPatients()) { <a routerLink="/patients">Ver pacientes <span aria-hidden="true">&rarr;</span></a> }
       </article>
       <article class="metric-card">
         <span class="metric-label">Odontólogos activos</span>
@@ -51,7 +51,7 @@
             <span><b class="dot completed"></b>{{ completedCount() }} completados</span>
           </div>
         }
-        <a routerLink="/appointments">Abrir agenda <span aria-hidden="true">&rarr;</span></a>
+        @if (canViewAppointments()) { <a routerLink="/appointments">Abrir agenda <span aria-hidden="true">&rarr;</span></a> }
       </article>
     </section>
 
@@ -77,14 +77,14 @@
       <article class="panel shortcuts-panel">
         <header class="panel-heading"><div><span class="eyebrow">ACCESOS</span><h2>Gestión diaria</h2></div></header>
         <a class="shortcut" routerLink="/admin"><span class="shortcut-icon">U</span><span><strong>Usuarios</strong><small>Administrar cuentas y permisos</small></span><span class="arrow">&rarr;</span></a>
-        <a class="shortcut" routerLink="/patients"><span class="shortcut-icon">P</span><span><strong>Pacientes</strong><small>Consultar y registrar pacientes</small></span><span class="arrow">&rarr;</span></a>
-        <a class="shortcut" routerLink="/appointments"><span class="shortcut-icon">A</span><span><strong>Agenda</strong><small>Consultar y administrar turnos</small></span><span class="arrow">&rarr;</span></a>
+        @if (canViewPatients()) { <a class="shortcut" routerLink="/patients"><span class="shortcut-icon">P</span><span><strong>Pacientes</strong><small>Consultar y registrar pacientes</small></span><span class="arrow">&rarr;</span></a> }
+        @if (canViewAppointments()) { <a class="shortcut" routerLink="/appointments"><span class="shortcut-icon">A</span><span><strong>Agenda</strong><small>Consultar y administrar turnos</small></span><span class="arrow">&rarr;</span></a> }
       </article>
     </section>
   } @else if (isReceptionist()) {
     <section class="quick-actions" aria-label="Accesos rápidos">
       @if (authCanCreateAppointment()) { <a class="primary-action" routerLink="/appointments" [queryParams]="{ create: '1', date: selectedDay() || clinicToday() }"><span class="action-symbol">+</span><span><strong>Nuevo turno</strong><small>Abrir el formulario de Agenda</small></span><span class="arrow">&rarr;</span></a> }
-      <a class="secondary-action" routerLink="/appointments"><span class="action-symbol">A</span><span><strong>Abrir agenda</strong><small>Consultar todos los turnos</small></span><span class="arrow">&rarr;</span></a>
+      @if (canViewAppointments()) { <a class="secondary-action" routerLink="/appointments"><span class="action-symbol">A</span><span><strong>Abrir agenda</strong><small>Consultar todos los turnos</small></span><span class="arrow">&rarr;</span></a> }
       @if (canViewPatients()) { <a class="secondary-action" routerLink="/patients"><span class="action-symbol">P</span><span><strong>Pacientes</strong><small>{{ canCreatePatients() ? 'Consultar o registrar un paciente' : 'Consultar fichas de pacientes' }}</small></span><span class="arrow">&rarr;</span></a> }
     </section>
     <section class="panel calendar-panel">
@@ -119,7 +119,7 @@
         @if (periodAppointments().length === 0) { <p class="empty-state">No hay turnos para esta semana.</p> }
       }
     </section>
-    <section class="panel upcoming-panel"><header class="panel-heading"><div><span class="eyebrow">PRÓXIMOS</span><h2>Turnos por atender</h2></div><a routerLink="/appointments">Ver agenda completa</a></header>
+    <section class="panel upcoming-panel"><header class="panel-heading"><div><span class="eyebrow">PRÓXIMOS</span><h2>Turnos por atender</h2></div>@if (canViewAppointments()) { <a routerLink="/appointments">Ver agenda completa</a> }</header>
       @if (!appointmentsLoading() && upcomingAppointments().length === 0 && !scheduleError() && !appointmentsError()) { <p class="empty-state">No hay próximos turnos esta semana.</p> }
       @else { @for (appointment of upcomingAppointments().slice(0, 4); track appointment.appointmentId) { <div class="upcoming-row"><time>{{ dateTimeLabel(appointment.startDateTime) }}</time><strong>{{ appointment.patientLastName }}, {{ appointment.patientFirstName }}</strong><span class="status-pill" [class]="'status-pill ' + statusClass(appointment.status)">{{ statusLabel(appointment.status) }}</span></div> } }
     </section>
@@ -144,6 +144,7 @@
               <div class="patient-actions">
                 @if (canViewPatients()) { <a [routerLink]="['/patients', appointment.patientId]">Ficha del paciente</a> }
                 @if (canViewClinicalRecords()) { <a [routerLink]="['/patients', appointment.patientId, 'medical-record']" [queryParams]="{ appointmentId: appointment.appointmentId }">Historia clínica</a> }
+                @if (canRegisterAttention(appointment)) { <a class="register-attention-action" [routerLink]="['/patients', appointment.patientId, 'medical-record']" [queryParams]="{ appointmentId: appointment.appointmentId, create: '1' }">Registrar atención</a> }
                 @if (canConfirmAppointment(appointment)) { <button type="button" (click)="confirmAppointment(appointment)" [disabled]="busyAppointmentId() === appointment.appointmentId">Confirmar</button> }
                 @if (canCompleteAppointment(appointment)) { <button type="button" class="complete-action" (click)="completeAppointment(appointment)" [disabled]="busyAppointmentId() === appointment.appointmentId">{{ busyAppointmentId() === appointment.appointmentId ? 'Guardando…' : 'Completar' }}</button> }
               </div>
@@ -156,7 +157,7 @@
     <section class="panel fallback-panel"><span class="eyebrow">MÓDULOS DISPONIBLES</span><h2>Accesos de tu cuenta</h2><div class="fallback-links">
       @if (canViewPatients()) { <a routerLink="/patients">Pacientes</a> }
       @if (canViewAppointments()) { <a routerLink="/appointments">Agenda</a> }
-      @if (canViewClinicalRecords()) { <a routerLink="/patients">Historias clínicas</a> }
+      @if (canViewClinicalRecords() && canViewPatients()) { <a routerLink="/patients">Historias clínicas</a> }
     </div></section>
   }
 </section>

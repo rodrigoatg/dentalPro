@@ -34,8 +34,8 @@ public sealed class SecurityAdministrationTests
             .GetUsersInRoleAsync(SystemRoles.Administrator);
 
         Assert.Equal(3, roles.Count);
-        Assert.Equal(22, permissions.Count);
-        Assert.Equal(37, assignments.Count);
+        Assert.Equal(23, permissions.Count);
+        Assert.Equal(38, assignments.Count);
         Assert.Single(administrator);
         Assert.True(administrator[0].IsActive);
 
@@ -163,6 +163,28 @@ public sealed class SecurityAdministrationTests
     }
 
     [Fact]
+    public async Task UserAdministration_UpdatesProfileWithoutChangingUsernameAndRejectsDuplicateEmail()
+    {
+        await using var fixture = await SecurityFixture.CreateAsync();
+        await fixture.BootstrapAsync();
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
+        var created = await users.CreateAsync(new CreateUserInput(
+            "profile.user", "profile@example.test", "Ana", "Dentist", StrongPassword, [SystemRoles.Dentist]));
+        var changed = await users.UpdateAsync(Guid.NewGuid(), created.Id,
+            new UpdateUserInput("new@example.test", "Analia", "Perez", [SystemRoles.Receptionist], true));
+        Assert.Equal("profile.user", changed.UserName);
+        Assert.Equal("new@example.test", changed.Email);
+        Assert.Equal("Analia", changed.FirstName);
+        Assert.Equal("Perez", changed.LastName);
+
+        await users.CreateAsync(new CreateUserInput(
+            "another.user", "taken@example.test", "Other", "User", StrongPassword, []));
+        await Assert.ThrowsAsync<AdministrationConflictException>(() => users.UpdateAsync(Guid.NewGuid(), created.Id,
+            new UpdateUserInput("taken@example.test", "Ana", "Perez", [SystemRoles.Receptionist], true)));
+    }
+
+    [Fact]
     public async Task RolePermissionAdministration_UsesCatalogAndChangesEffectivePermissionsImmediately()
     {
         await using var fixture = await SecurityFixture.CreateAsync();
@@ -228,6 +250,8 @@ public sealed class SecurityAdministrationTests
             users.SetStatusAsync(Guid.NewGuid(), admin.Id, false));
         await Assert.ThrowsAsync<AdministrationConflictException>(() =>
             users.SetStatusAsync(admin.Id, admin.Id, false));
+        await Assert.ThrowsAsync<AdministrationConflictException>(() => users.UpdateAsync(Guid.NewGuid(), admin.Id,
+            new UpdateUserInput("changed@example.test", "Changed", "Admin", [], false)));
 
         Assert.True((await db.Users.SingleAsync(user => user.Id == admin.Id)).IsActive);
     }

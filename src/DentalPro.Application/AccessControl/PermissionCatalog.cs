@@ -10,6 +10,7 @@ public sealed class PermissionCatalog : IPermissionCatalog
     public const string PatientsUpdate = "patients.update";
     public const string UsersView = "users.view";
     public const string UsersCreate = "users.create";
+    public const string UsersProfileManage = "users.profile.manage";
     public const string UsersStatusManage = "users.status.manage";
     public const string UsersRolesManage = "users.roles.manage";
     public const string RolesView = "roles.view";
@@ -36,6 +37,7 @@ public sealed class PermissionCatalog : IPermissionCatalog
         new(PatientsUpdate, "Update patients", "Edit patient personal information.", "Patients", false),
         new(UsersView, "View users", "List and inspect user accounts.", "Identity", true),
         new(UsersCreate, "Create users", "Create user accounts.", "Identity", true),
+        new(UsersProfileManage, "Manage user profiles", "Edit email and personal names of user accounts.", "Identity", true),
         new(UsersStatusManage, "Manage user status", "Activate or deactivate user accounts.", "Identity", true),
         new(UsersRolesManage, "Manage user roles", "Assign or remove roles from users.", "Identity", true),
         new(RolesView, "View roles", "List roles and inspect their permission assignments.", "Identity", true),

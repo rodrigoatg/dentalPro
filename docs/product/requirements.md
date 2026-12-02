@@ -118,7 +118,10 @@ sin un nuevo inicio de sesión.
 ### FR-006 [MVP] — Administración de usuarios, roles y horarios
 
 Solamente Administrator podrá crear usuarios, cambiar su estado, asignar o
-quitar roles y gestionar permisos de roles. Los roles iniciales serán
+quitar roles, editar email y datos personales, y gestionar permisos de roles. La
+edición de perfil requiere el permiso administrativo protegido
+`users.profile.manage`, además de los permisos de gestión de roles y estado
+cuando esas propiedades formen parte de la operación. Los roles iniciales serán
 Administrator, Dentist y Receptionist. Los permisos administrativos
 protegidos no podrán quitarse de Administrator mediante la API. El sistema
 deberá impedir que el último Administrator activo pierda ese rol o sea

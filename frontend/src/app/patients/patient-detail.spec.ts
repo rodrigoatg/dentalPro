@@ -42,6 +42,26 @@ describe('PatientDetail', () => {
     http.expectNone((request) => request.method === 'PUT');
   });
 
+  it('hides the appointments link when appointments.view is absent', async () => {
+    const fixture = TestBed.createComponent(PatientDetail); fixture.detectChanges();
+    http.expectOne('/api/patients/patient-1').flush(profile);
+    await fixture.whenStable(); fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.patient-links')?.textContent)
+      .not.toContain('Consultar turnos');
+  });
+
+  it('shows the patient-filtered appointments link when appointments.view is present', async () => {
+    permissions = ['patients.view', 'appointments.view'];
+    const fixture = TestBed.createComponent(PatientDetail); fixture.detectChanges();
+    http.expectOne('/api/patients/patient-1').flush(profile);
+    await fixture.whenStable(); fixture.detectChanges();
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.patient-links a');
+    expect(link?.textContent).toContain('Consultar turnos');
+    expect(link?.getAttribute('href')).toBe('/appointments?patientId=patient-1');
+  });
+
   it('opens the form and sends personal data to the update endpoint when authorized', async () => {
     permissions = ['patients.view', 'patients.update'];
     const fixture = TestBed.createComponent(PatientDetail); fixture.detectChanges();

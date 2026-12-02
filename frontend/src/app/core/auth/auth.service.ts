@@ -47,6 +47,12 @@ export class AuthService {
     return this.currentUser()?.effectivePermissions.includes(permissionCode) ?? false;
   }
 
+  canRegisterClinicalAttentionFor(dentistId: string): boolean {
+    return this.hasPermission('clinical.records.view') &&
+      this.hasPermission('clinical.entries.create') &&
+      this.currentUser()?.id === dentistId;
+  }
+
   logout(): void {
     this.clearSession();
   }
