@@ -1,6 +1,6 @@
 # Frontend de DentalPro
 
-Cliente web de DentalPro desarrollado con Angular 21. La aplicación incluye inicio de sesión, dashboard, administración de usuarios y permisos, pacientes, agenda e historia clínica. El alcance visible depende de los permisos del usuario autenticado.
+Cliente web de DentalPro desarrollado con Angular 21. La aplicación incluye inicio de sesión, dashboard, administración de usuarios y permisos, pacientes, agenda e historia clínica. La historia muestra el odontograma actual de forma gráfica y permite consultar su historial en modo de solo lectura. El alcance visible depende de los permisos del usuario autenticado.
 
 Para una instalación completa con API y PostgreSQL, seguí la [guía principal](../README.md). Este proyecto Angular también puede ejecutarse por separado para desarrollo.
 

@@ -125,7 +125,7 @@ public sealed class Appointment
 
     public void Confirm() => Change(AppointmentStatus.Confirmed, AppointmentStatus.Scheduled);
 
-    public void Complete() => Change(AppointmentStatus.Completed, AppointmentStatus.Scheduled, AppointmentStatus.Confirmed);
+    public void Complete() => Change(AppointmentStatus.Completed, AppointmentStatus.Confirmed);
 
     public void Cancel() => Change(AppointmentStatus.Cancelled, AppointmentStatus.Scheduled, AppointmentStatus.Confirmed);
 

@@ -4,12 +4,17 @@ public readonly record struct ToothNumber
 {
     private ToothNumber(int value) => Value = value;
     public int Value { get; }
+    public int Quadrant => Value / 10;
+    public int Position => Value % 10;
+    public bool IsMaxilla => Quadrant is 1 or 2;
+    public bool IsMandible => Quadrant is 3 or 4;
     public static ToothNumber Create(int value)
     {
         if (value / 10 is < 1 or > 4 || value % 10 is < 1 or > 8)
             throw new ArgumentOutOfRangeException(nameof(value), "Invalid permanent dentition FDI tooth number.");
         return new(value);
     }
+    public void EnsureValid() => _ = Create(Value);
 }
 public enum TreatmentStatus { Planned, InProgress, PartiallyCompleted, Completed, Cancelled }
 public enum TreatmentToothStatus { Planned, InProgress, Completed, Cancelled }

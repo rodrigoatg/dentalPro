@@ -522,6 +522,132 @@ namespace DentalPro.Infrastructure.Persistence.Migrations
                     b.ToTable("ClinicalEntryVersionTreatments", (string)null);
                 });
 
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.DentalConditionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OdontogramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OriginClinicalEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<Guid?>("ResolvedClinicalEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Surface")
+                        .HasColumnType("text");
+
+                    b.Property<int>("ToothNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id")
+                        .HasName("PK_DentalConditions");
+
+                    b.HasIndex("OdontogramId")
+                        .HasDatabaseName("IX_DentalConditions_OdontogramId");
+
+                    b.HasIndex("OriginClinicalEntryId")
+                        .HasDatabaseName("IX_DentalConditions_OriginClinicalEntryId");
+
+                    b.HasIndex("ResolvedClinicalEntryId")
+                        .HasDatabaseName("IX_DentalConditions_ResolvedClinicalEntryId")
+                        .HasFilter("\"ResolvedClinicalEntryId\" IS NOT NULL");
+
+                    b.HasIndex("OdontogramId", "ToothNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DentalConditions_ActiveWholeTooth")
+                        .HasFilter("\"Status\" = 'Active' AND \"Surface\" IS NULL");
+
+                    b.HasIndex("OdontogramId", "ToothNumber", "Surface")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DentalConditions_ActiveSurface")
+                        .HasFilter("\"Status\" = 'Active' AND \"Surface\" IS NOT NULL");
+
+                    b.ToTable("DentalConditions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DentalConditions_CatalogScope", "(\"Code\" IN ('Healthy','Crown','Missing','Implant','Endodontics') AND \"Surface\" IS NULL)\nOR (\"Code\" = 'Sealant' AND \"Surface\" IS NOT NULL)\nOR \"Code\" IN ('Caries','Restoration','Fracture')");
+
+                            t.HasCheckConstraint("CK_DentalConditions_Code", "\"Code\" IN ('Healthy','Caries','Restoration','Crown','Fracture','Missing','Implant','Endodontics','Sealant')");
+
+                            t.HasCheckConstraint("CK_DentalConditions_FdiPermanent", "\"ToothNumber\" / 10 BETWEEN 1 AND 4 AND \"ToothNumber\" % 10 BETWEEN 1 AND 8");
+
+                            t.HasCheckConstraint("CK_DentalConditions_Resolution", "(\"Status\" = 'Active' AND \"ResolvedAt\" IS NULL AND \"ResolvedClinicalEntryId\" IS NULL)\nOR (\"Status\" = 'Resolved' AND \"ResolvedAt\" IS NOT NULL\n    AND \"ResolvedClinicalEntryId\" IS NOT NULL AND \"ResolvedAt\" >= \"CreatedAt\")");
+
+                            t.HasCheckConstraint("CK_DentalConditions_Status", "\"Status\" IN ('Active','Resolved')");
+
+                            t.HasCheckConstraint("CK_DentalConditions_Surface", "\"Surface\" IS NULL OR \"Surface\" IN ('Mesial','Distal','Vestibular','Palatina','Lingual','Incisal','Oclusal')");
+
+                            t.HasCheckConstraint("CK_DentalConditions_SurfaceAnatomy", "\"Surface\" IS NULL\nOR \"Surface\" IN ('Mesial','Distal','Vestibular')\nOR (\"Surface\" = 'Palatina' AND \"ToothNumber\" / 10 IN (1,2))\nOR (\"Surface\" = 'Lingual' AND \"ToothNumber\" / 10 IN (3,4))\nOR (\"Surface\" = 'Incisal' AND \"ToothNumber\" % 10 BETWEEN 1 AND 3)\nOR (\"Surface\" = 'Oclusal' AND \"ToothNumber\" % 10 BETWEEN 4 AND 8)");
+                        });
+                });
+
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.DentalConditionStatusHistoryRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicalEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DentalConditionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PreviousStatus")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id")
+                        .HasName("PK_DentalConditionStatusHistory");
+
+                    b.HasIndex("ChangedByUserId")
+                        .HasDatabaseName("IX_DentalConditionStatusHistory_ChangedByUserId");
+
+                    b.HasIndex("ClinicalEntryId")
+                        .HasDatabaseName("IX_DentalConditionStatusHistory_ClinicalEntryId");
+
+                    b.HasIndex("DentalConditionId", "ChangedAt")
+                        .HasDatabaseName("IX_DentalConditionStatusHistory_Condition_ChangedAt");
+
+                    b.HasIndex("DentalConditionId", "NewStatus")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DentalConditionStatusHistory_Condition_NewStatus");
+
+                    b.ToTable("DentalConditionStatusHistory", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DentalConditionStatusHistory_StatusValues", "(\"PreviousStatus\" IS NULL OR \"PreviousStatus\" IN ('Active','Resolved'))\nAND \"NewStatus\" IN ('Active','Resolved')");
+
+                            t.HasCheckConstraint("CK_DentalConditionStatusHistory_Transition", "(\"PreviousStatus\" IS NULL AND \"NewStatus\" = 'Active')\nOR (\"PreviousStatus\" IS NOT NULL AND \"PreviousStatus\" = 'Active' AND \"NewStatus\" = 'Resolved')");
+                        });
+                });
+
             modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.MedicalRecordRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -731,11 +857,11 @@ namespace DentalPro.Infrastructure.Persistence.Migrations
 
                     b.ToTable("TreatmentTeeth", null, t =>
                         {
+                            t.HasCheckConstraint("CK_TreatmentTeeth_CompletedAt_Consistency", "(\"Status\" = 'Completed') = (\"CompletedAt\" IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_TreatmentTeeth_FdiPermanent", "\"ToothNumber\" / 10 BETWEEN 1 AND 4 AND \"ToothNumber\" % 10 BETWEEN 1 AND 8");
 
                             t.HasCheckConstraint("CK_TreatmentTeeth_Status", "\"Status\" IN ('Planned','InProgress','Completed','Cancelled')");
-
-                            t.HasCheckConstraint("CK_TreatmentTeeth_CompletedAt_Consistency", "(\"Status\" = 'Completed') = (\"CompletedAt\" IS NOT NULL)");
                         });
                 });
 
@@ -1053,6 +1179,65 @@ namespace DentalPro.Infrastructure.Persistence.Migrations
                     b.Navigation("Treatment");
                 });
 
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.DentalConditionRow", b =>
+                {
+                    b.HasOne("DentalPro.Infrastructure.Persistence.Models.OdontogramRow", "Odontogram")
+                        .WithMany("Conditions")
+                        .HasForeignKey("OdontogramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_DentalConditions_Odontograms_OdontogramId");
+
+                    b.HasOne("DentalPro.Infrastructure.Persistence.Models.ClinicalEntryRow", "OriginClinicalEntry")
+                        .WithMany()
+                        .HasForeignKey("OriginClinicalEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_DentalConditions_ClinicalEntries_OriginClinicalEntryId");
+
+                    b.HasOne("DentalPro.Infrastructure.Persistence.Models.ClinicalEntryRow", "ResolvedClinicalEntry")
+                        .WithMany()
+                        .HasForeignKey("ResolvedClinicalEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_DentalConditions_ClinicalEntries_ResolvedClinicalEntryId");
+
+                    b.Navigation("Odontogram");
+
+                    b.Navigation("OriginClinicalEntry");
+
+                    b.Navigation("ResolvedClinicalEntry");
+                });
+
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.DentalConditionStatusHistoryRow", b =>
+                {
+                    b.HasOne("DentalPro.Infrastructure.Identity.ApplicationUser", "ChangedByUser")
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_DentalConditionStatusHistory_AspNetUsers_ChangedByUserId");
+
+                    b.HasOne("DentalPro.Infrastructure.Persistence.Models.ClinicalEntryRow", "ClinicalEntry")
+                        .WithMany()
+                        .HasForeignKey("ClinicalEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_DentalConditionStatusHistory_ClinicalEntries_ClinicalEntryId");
+
+                    b.HasOne("DentalPro.Infrastructure.Persistence.Models.DentalConditionRow", "DentalCondition")
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("DentalConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_DentalConditionStatusHistory_DentalConditions_DentalConditionId");
+
+                    b.Navigation("ChangedByUser");
+
+                    b.Navigation("ClinicalEntry");
+
+                    b.Navigation("DentalCondition");
+                });
+
             modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.MedicalRecordRow", b =>
                 {
                     b.HasOne("DentalPro.Infrastructure.Persistence.Models.PatientRow", "Patient")
@@ -1181,10 +1366,20 @@ namespace DentalPro.Infrastructure.Persistence.Migrations
                     b.Navigation("Treatments");
                 });
 
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.DentalConditionRow", b =>
+                {
+                    b.Navigation("StatusHistory");
+                });
+
             modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.MedicalRecordRow", b =>
                 {
                     b.Navigation("Odontogram")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.OdontogramRow", b =>
+                {
+                    b.Navigation("Conditions");
                 });
 
             modelBuilder.Entity("DentalPro.Infrastructure.Persistence.Models.PatientRow", b =>

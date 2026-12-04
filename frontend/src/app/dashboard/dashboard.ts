@@ -222,11 +222,11 @@ export class Dashboard implements OnInit {
   }
 
   protected canCompleteAppointment(appointment: Appointment): boolean {
-    return this.canComplete() && (appointment.status === 'Scheduled' || appointment.status === 'Confirmed');
+    return this.canComplete() && appointment.status === 'Confirmed';
   }
 
   protected canRegisterAttention(appointment: Appointment): boolean {
-    return this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
+    return appointment.status === 'Confirmed' && this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
   }
 
   protected confirmAppointment(appointment: Appointment): void {

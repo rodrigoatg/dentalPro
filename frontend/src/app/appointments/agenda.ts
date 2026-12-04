@@ -89,7 +89,7 @@ export class Agenda implements OnInit {
   protected readonly canViewClinicalRecords = () => this.auth.hasPermission('clinical.records.view');
   protected readonly canViewPatients = () => this.auth.hasPermission('patients.view');
   protected canRegisterAttention(appointment: Appointment): boolean {
-    return this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
+    return appointment.status === 'Confirmed' && this.auth.canRegisterClinicalAttentionFor(appointment.dentistId);
   }
 
   ngOnInit(): void {
@@ -363,7 +363,7 @@ export class Agenda implements OnInit {
     return this.auth.hasPermission('appointments.confirm') && appointment.status === 'Scheduled';
   }
   protected canComplete(appointment: Appointment): boolean {
-    return this.auth.hasPermission('appointments.complete') && ['Scheduled', 'Confirmed'].includes(appointment.status);
+    return this.auth.hasPermission('appointments.complete') && appointment.status === 'Confirmed';
   }
   private mutate(appointment: Appointment, operation: 'cancel' | 'confirm' | 'complete'): void {
     if (this.busy()) return;

@@ -1,0 +1,82 @@
+<section class="odontogram-card" aria-labelledby="odontogram-title">
+  <header class="odontogram-heading">
+    <div>
+      <span class="eyebrow">DENTICIÓN PERMANENTE · FDI</span>
+      <h2 id="odontogram-title">Odontograma actual</h2>
+      <p>{{ mode === 'editing' ? 'Seleccioná una pieza y, si corresponde, sus superficies.' : 'Las piezas sin condiciones registradas figuran como sin evaluar.' }}</p>
+    </div>
+  </header>
+
+  <div class="odontogram-scroll" tabindex="0" aria-label="Odontograma. Desplazamiento horizontal disponible en pantallas pequeñas.">
+    <div class="odontogram-canvas">
+      <section class="jaw" aria-labelledby="upper-jaw-title">
+        <h3 id="upper-jaw-title">Maxilar superior</h3>
+        <div class="jaw-arch" role="group" aria-label="Piezas del maxilar superior, de la 18 a la 28">
+          <div class="tooth-half" role="list" aria-label="Cuadrante superior derecho">
+            @for (tooth of upperRight; track tooth) { <ng-container *ngTemplateOutlet="toothTemplate; context: { $implicit: tooth }" /> }
+          </div>
+          <div class="tooth-half" role="list" aria-label="Cuadrante superior izquierdo">
+            @for (tooth of upperLeft; track tooth) { <ng-container *ngTemplateOutlet="toothTemplate; context: { $implicit: tooth }" /> }
+          </div>
+        </div>
+      </section>
+
+      <div class="midline" aria-hidden="true"><span></span><span></span></div>
+
+      <section class="jaw lower-jaw" aria-labelledby="lower-jaw-title">
+        <h3 id="lower-jaw-title">Mandíbula</h3>
+        <div class="jaw-arch" role="group" aria-label="Piezas de la mandíbula, de la 48 a la 38">
+          <div class="tooth-half" role="list" aria-label="Cuadrante inferior derecho">
+            @for (tooth of lowerRight; track tooth) { <ng-container *ngTemplateOutlet="toothTemplate; context: { $implicit: tooth }" /> }
+          </div>
+          <div class="tooth-half" role="list" aria-label="Cuadrante inferior izquierdo">
+            @for (tooth of lowerLeft; track tooth) { <ng-container *ngTemplateOutlet="toothTemplate; context: { $implicit: tooth }" /> }
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="legend" aria-labelledby="legend-title">
+    <h3 id="legend-title">Referencias de condiciones</h3>
+    <ul>
+      @for (item of legend; track item.code) {
+        <li><span class="legend-swatch" [class]="'legend-swatch ' + toneClass(item.code)" aria-hidden="true"></span>{{ item.label }}</li>
+      }
+    </ul>
+    <p class="surface-key">Superficies: M mesial · D distal · V vestibular · P palatina · L lingual · I incisal · O oclusal.</p>
+    <p class="resolved-key"><span aria-hidden="true" class="resolved-sample"></span>Condición resuelta: borde discontinuo; no indica el estado actual de la pieza.</p>
+  </section>
+</section>
+
+<ng-template #toothTemplate let-tooth>
+  <article class="tooth-cell" role="listitem" [attr.data-tooth]="tooth" [attr.aria-label]="toothLabel(tooth)">
+    @if (mode === 'editing') {
+      <button type="button" class="tooth-number tooth-select" [class.is-selected]="selectedTooth === tooth" [attr.aria-pressed]="selectedTooth === tooth" [attr.aria-label]="'Seleccionar pieza ' + tooth" (click)="selectTooth(tooth)">{{ tooth }}</button>
+    } @else { <span class="tooth-number">{{ tooth }}</span> }
+    <div class="tooth-shape" [class.is-healthy]="hasHealthyCondition(tooth)" [class.has-general-condition]="hasActiveGeneralCondition(tooth)" [class.has-resolved]="conditionsFor(tooth).length > 0 && !conditionsFor(tooth).some(condition => condition.status === 'Active')" aria-hidden="true">
+      @for (condition of activeSurfaceConditions(tooth); track condition.id) {
+        <span [class]="'surface-marker ' + placementClass(tooth, condition.surface!) + ' ' + toneClass(condition.code)">{{ surfaceAbbreviation(condition.surface!) }}</span>
+      }
+    </div>
+    <span class="tooth-status">{{ statusLabel(tooth) }}</span>
+    @if (mode === 'editing' && selectedTooth === tooth) {
+      <div class="surface-picker" role="group" [attr.aria-label]="'Superficies de la pieza ' + tooth">
+        @for (surface of availableSurfaces(tooth); track surface) {
+          <button type="button" [class.is-selected]="isSurfaceSelected(surface)" [attr.aria-pressed]="isSurfaceSelected(surface)" (click)="toggleSurface(surface)">{{ surfaceAbbreviation(surface) }}<span class="visually-hidden"> {{ surfaceLabel(surface) }}</span></button>
+        }
+      </div>
+    }
+    @if (conditionsFor(tooth).length) {
+      <ul class="tooth-conditions" [attr.aria-label]="'Condiciones de la pieza ' + tooth">
+        @for (condition of conditionsFor(tooth); track condition.id) {
+          <li [class]="'condition-chip ' + toneClass(condition.code)" [class.is-resolved]="condition.status === 'Resolved'">
+            <span class="condition-dot" aria-hidden="true"></span>
+            <span>{{ conditionLabel(condition.code) }}</span>
+            <small>{{ condition.surface ? surfaceLabel(condition.surface) : 'Pieza completa' }} · {{ condition.status === 'Active' ? 'Activa' : 'Resuelta' }}@if (condition.notes) { · {{ condition.notes }} }</small>
+          </li>
+        }
+      </ul>
+    }
+  </article>
+</ng-template>

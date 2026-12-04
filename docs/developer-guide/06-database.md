@@ -47,7 +47,7 @@ Hay DDL PostgreSQL particular (exclusion constraints, trigger/funciones de inmut
 
 ## Diferencias entre alcance y código
 
-DbContext tiene `Odontograms`, pero no `OdontogramTooth` ni `ToothStateHistory`; hoy se crea odontograma vacío. ClinicalEntry crea snapshot inicial y puede consultarse, pero no hay caso de uso/API de edición que cree versiones posteriores. No describir esas capacidades como operativas.
+DbContext persiste `Odontograms`, `DentalConditions` y `DentalConditionStatusHistory`; las condiciones y eventos tienen integridad PostgreSQL mediante restricciones y triggers. No existen `OdontogramTooth` ni `ToothStateHistory`. ClinicalEntry crea snapshot inicial y puede consultarse, pero no hay edición que cree versiones posteriores.
 
 ## Generar e inspeccionar migración
 

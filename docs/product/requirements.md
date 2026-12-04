@@ -91,10 +91,11 @@ versionarse; las versiones anteriores deberán conservarse y permanecer
 accesibles. El mecanismo concreto de persistencia se definirá durante el
 diseño de implementación.
 
-La historia clínica deberá asociar los tratamientos y permitir actualizar
-el odontograma inicial simplificado. El odontograma MVP utilizará dentición
-permanente, notación FDI y estados dentales básicos, sin detalle de
-superficies. Los cambios históricos deberán ser trazables.
+La historia clínica deberá asociar tratamientos y permitir consultar el
+odontograma actual con dentición permanente y notación FDI. Las condiciones
+dentales podrán referirse a una pieza completa o a una superficie anatómica;
+sus altas y resoluciones deberán conservar estado e historial trazable y
+quedar asociadas a una ClinicalEntry.
 
 ### FR-004 [MVP] — Tratamientos
 

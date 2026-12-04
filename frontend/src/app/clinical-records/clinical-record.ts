@@ -5,13 +5,14 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
 import { AppointmentsApiService } from '../core/appointments/appointments-api.service';
 import { ClinicalRecordsApiService } from '../core/clinical-records/clinical-records-api.service';
-import { ClinicalRecord, CreateClinicalEntryRequest } from '../core/clinical-records/clinical-record.models';
+import { ClinicalRecord, CreateClinicalEntryRequest, DentalCondition, DentalConditionCode, DentalConditionHistoryEvent, DentalConditionStatus, DentalSurface } from '../core/clinical-records/clinical-record.models';
+import { OdontogramView } from './odontogram-view';
 
 interface DraftTreatment { type: string; description: string; status: string; priority: string; cost: string; toothNumbers: number[]; completedToothNumbers: number[]; }
 
 @Component({
   selector: 'app-clinical-record',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, OdontogramView],
   templateUrl: './clinical-record.html',
   styleUrl: './clinical-record.css',
 })
@@ -22,6 +23,11 @@ export class ClinicalRecordPage implements OnInit {
   private readonly browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   protected readonly auth = inject(AuthService);
   protected readonly record = signal<ClinicalRecord | null>(null);
+  protected readonly odontogramHistory = signal<DentalConditionHistoryEvent[] | null>(null);
+  protected readonly historyVisible = signal(false);
+  protected readonly historyLoading = signal(false);
+  protected readonly historyLoaded = signal(false);
+  protected readonly historyError = signal('');
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly error = signal('');
@@ -39,6 +45,20 @@ export class ClinicalRecordPage implements OnInit {
   protected readonly treatments = signal<DraftTreatment[]>([]);
   protected readonly selectedTeeth = signal<number[]>([]);
   protected readonly completedTeeth = signal<number[]>([]);
+  protected readonly conditionTooth = signal<number | null>(null);
+  protected readonly conditionSurfaces = signal<DentalSurface[]>([]);
+  protected readonly conditionCode = signal<DentalConditionCode>('Caries');
+  protected readonly conditionNotes = signal('');
+  protected readonly pendingConditions = signal<{ toothNumber: number; code: DentalConditionCode; surface: DentalSurface | null; notes: string | null }[]>([]);
+  protected readonly pendingResolutions = signal<string[]>([]);
+  protected readonly conditionError = signal('');
+  protected readonly conditionCodes: { code: DentalConditionCode; label: string }[] = [
+    { code: 'Healthy', label: 'Sana' }, { code: 'Caries', label: 'Caries' },
+    { code: 'Restoration', label: 'Restauración' }, { code: 'Crown', label: 'Corona' },
+    { code: 'Fracture', label: 'Fractura' }, { code: 'Missing', label: 'Ausente' },
+    { code: 'Implant', label: 'Implante' }, { code: 'Endodontics', label: 'Endodoncia' },
+    { code: 'Sealant', label: 'Sellador' },
+  ];
   protected readonly treatmentError = signal('');
   protected readonly toothRows = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28,38,37,36,35,34,33,32,31,41,42,43,44,45,46,47,48];
   protected readonly canCreateEntry = () => this.auth.hasPermission('clinical.entries.create');
@@ -62,6 +82,13 @@ export class ClinicalRecordPage implements OnInit {
     this.treatments.set([]);
     this.selectedTeeth.set([]);
     this.completedTeeth.set([]);
+    this.conditionTooth.set(null);
+    this.conditionSurfaces.set([]);
+    this.conditionCode.set('Caries');
+    this.conditionNotes.set('');
+    this.pendingConditions.set([]);
+    this.pendingResolutions.set([]);
+    this.conditionError.set('');
     this.treatmentDescription = '';
     this.treatmentStatus = 'Planned';
     this.treatmentError.set('');
@@ -94,9 +121,35 @@ export class ClinicalRecordPage implements OnInit {
   }
   protected load(): void {
     this.loading.set(true); this.error.set('');
+    this.odontogramHistory.set(null);
+    this.historyVisible.set(false);
+    this.historyLoading.set(false);
+    this.historyLoaded.set(false);
+    this.historyError.set('');
     this.api.get(this.patientId()).subscribe({
       next: (value) => { this.record.set(value); this.loading.set(false); },
       error: (err: HttpErrorResponse) => { this.error.set(this.errorMessage(err)); this.loading.set(false); },
+    });
+  }
+  protected toggleOdontogramHistory(): void {
+    if (this.historyVisible()) { this.historyVisible.set(false); return; }
+    this.historyVisible.set(true);
+    if (!this.historyLoaded()) this.loadOdontogramHistory();
+  }
+  protected loadOdontogramHistory(): void {
+    if (this.historyLoading()) return;
+    this.historyLoading.set(true);
+    this.historyError.set('');
+    this.api.getOdontogramHistory(this.patientId()).subscribe({
+      next: events => {
+        this.odontogramHistory.set(events);
+        this.historyLoaded.set(true);
+        this.historyLoading.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.historyError.set(this.historyErrorMessage(error));
+        this.historyLoading.set(false);
+      },
     });
   }
   protected toggleTooth(tooth: number): void {
@@ -106,6 +159,42 @@ export class ClinicalRecordPage implements OnInit {
   protected toggleCompletedTooth(tooth: number): void {
     this.completedTeeth.update(items => items.includes(tooth) ? items.filter(x => x !== tooth) : [...items, tooth]);
   }
+  protected selectConditionTooth(tooth: number): void {
+    this.conditionTooth.set(tooth);
+    this.conditionSurfaces.set([]);
+    this.conditionError.set('');
+  }
+  protected clearConditionSelection(): void {
+    this.conditionTooth.set(null);
+    this.conditionSurfaces.set([]);
+    this.conditionError.set('');
+  }
+  protected toggleConditionSurface(surface: DentalSurface): void {
+    this.conditionSurfaces.update(items => items.includes(surface) ? items.filter(item => item !== surface) : [...items, surface]);
+  }
+  protected selectedSurfaceSummary(): string {
+    return this.conditionSurfaces().length ? this.conditionSurfaces().map(surface => this.dentalSurfaceLabel(surface)).join(', ') : 'pieza completa';
+  }
+  protected activeConditionsForSelectedTooth(): DentalCondition[] {
+    const tooth = this.conditionTooth();
+    return (this.record()?.odontogram?.conditions ?? []).filter(condition => condition.toothNumber === tooth && condition.status === 'Active');
+  }
+  protected isResolutionPending(id: string): boolean { return this.pendingResolutions().includes(id); }
+  protected toggleConditionResolution(id: string): void {
+    this.pendingResolutions.update(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
+  }
+  protected addDentalCondition(): void {
+    const toothNumber = this.conditionTooth();
+    if (!toothNumber) { this.conditionError.set('Seleccioná una pieza dental.'); return; }
+    const surfaces = this.conditionSurfaces();
+    const additions = surfaces.length
+      ? surfaces.map(surface => ({ toothNumber, code: this.conditionCode(), surface, notes: this.conditionNotes().trim() || null }))
+      : [{ toothNumber, code: this.conditionCode(), surface: null, notes: this.conditionNotes().trim() || null }];
+    this.pendingConditions.update(items => [...items, ...additions]);
+    this.conditionNotes.set('');
+    this.conditionError.set('');
+  }
+  protected removePendingCondition(index: number): void { this.pendingConditions.update(items => items.filter((_, itemIndex) => itemIndex !== index)); }
   protected setTreatmentStatus(value: string): void { this.treatmentStatus = value; this.completedTeeth.set([]); this.treatmentError.set(''); }
   protected addTreatment(): void {
     if (!this.canCreateTreatment()) return;
@@ -134,6 +223,8 @@ export class ClinicalRecordPage implements OnInit {
       type: this.entryType(), occurredAt, notes: this.notes().trim(),
       diagnosis: this.diagnosis().trim() || null, appointmentId: this.appointmentId(),
       treatments: this.treatments().map(item => ({ ...item, cost: item.cost ? Number(item.cost) : null })),
+      newDentalConditions: this.pendingConditions().map(item => ({ ...item })),
+      resolveDentalConditionIds: [...this.pendingResolutions()],
     };
     this.api.createEntry(this.patientId(), request).subscribe({
       next: () => { this.saving.set(false); this.resetEntryForm(); this.formVisible.set(false); this.message.set('Atención clínica registrada.'); this.load(); },
@@ -143,9 +234,28 @@ export class ClinicalRecordPage implements OnInit {
   protected formatDate(value: string): string { return new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short', timeZone: this.clinicTimeZone() }).format(new Date(value)); }
   protected label(value: string): string { return ({ Consultation: 'Consulta', Treatment: 'Tratamiento', Observation: 'Observación', FollowUp: 'Seguimiento', ExternalRecord: 'Antecedente externo', Other: 'Otro', Planned: 'Planificado', InProgress: 'En curso', PartiallyCompleted: 'Parcialmente realizado', Completed: 'Completado', Cancelled: 'Cancelado' } as Record<string,string>)[value] ?? value; }
   protected toothNumbers(teeth: { toothNumber: number }[]): string { return teeth.map(tooth => tooth.toothNumber).join(', '); }
+  protected dentalConditionLabel(code: string): string {
+    return ({ Healthy: 'Sana', Caries: 'Caries', Restoration: 'Restauración', Crown: 'Corona',
+      Fracture: 'Fractura', Missing: 'Ausente', Implant: 'Implante', Endodontics: 'Endodoncia',
+      Sealant: 'Sellador' } as Record<string, string>)[code] ?? 'Condición';
+  }
+  protected dentalSurfaceLabel(surface: DentalSurface | null): string {
+    if (surface === null) return 'Pieza completa';
+    return ({ Mesial: 'Mesial', Distal: 'Distal', Vestibular: 'Vestibular', Palatina: 'Palatina',
+      Lingual: 'Lingual', Incisal: 'Incisal', Oclusal: 'Oclusal' } as Record<DentalSurface, string>)[surface];
+  }
+  protected dentalStatusLabel(status: DentalConditionStatus | null): string {
+    if (status === null) return 'Sin estado anterior';
+    return status === 'Active' ? 'Activa' : 'Resuelta';
+  }
+  protected professionalName(event: DentalConditionHistoryEvent): string {
+    return [event.changedByFirstName, event.changedByLastName].filter(name => !!name?.trim()).join(' ');
+  }
   protected treatmentDescription = '';
   protected treatmentStatus = 'Planned';
   private errorMessage(error: HttpErrorResponse): string {
+    const apiMessage = this.apiErrorMessage(error);
+    if (apiMessage) return apiMessage;
     if (error.status === 0) return 'No se pudo conectar con la API.';
     if (error.status === 401) return 'La sesión venció. Iniciá sesión nuevamente.';
     if (error.status === 403) return 'No tenés permiso para acceder a esta historia clínica.';
@@ -153,6 +263,25 @@ export class ClinicalRecordPage implements OnInit {
     if (error.status === 409) return 'El turno asociado no corresponde a este paciente.';
     if (error.status === 400) return 'Revisá los datos de la atención y los tratamientos.';
     return 'Ocurrió un error al comunicarse con DentalPro.';
+  }
+  private apiErrorMessage(error: HttpErrorResponse): string {
+    const body = error.error as { detail?: unknown; title?: unknown; message?: unknown; errors?: Record<string, unknown> } | null;
+    if (typeof body?.detail === 'string' && body.detail.trim()) return body.detail;
+    if (typeof body?.message === 'string' && body.message.trim()) return body.message;
+    if (body?.errors && typeof body.errors === 'object') {
+      const messages = Object.values(body.errors).flatMap(value => Array.isArray(value) ? value : [value])
+        .filter((value): value is string => typeof value === 'string' && !!value.trim());
+      if (messages.length) return messages.join(' ');
+    }
+    if (typeof body?.title === 'string' && body.title.trim()) return body.title;
+    return '';
+  }
+  private historyErrorMessage(error: HttpErrorResponse): string {
+    if (error.status === 0) return 'No se pudo cargar el historial del odontograma.';
+    if (error.status === 401) return 'La sesión venció. Iniciá sesión nuevamente.';
+    if (error.status === 403) return 'No tenés permiso para consultar este historial.';
+    if (error.status === 404) return 'No se encontró la historia clínica del paciente.';
+    return 'Ocurrió un error al cargar el historial del odontograma.';
   }
 }
 

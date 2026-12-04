@@ -17,7 +17,7 @@ El repositorio contiene una aplicación ejecutable en desarrollo con frontend An
 
 ### Pendiente o parcial
 
-- El odontograma se crea vacío junto con la historia clínica, pero no hay API ni pantalla para registrar o modificar piezas dentales.
+- La API permite consultar condiciones actuales e historial del odontograma y registrar/resolver condiciones dentro de una atención clínica. La pantalla interactiva del odontograma sigue pendiente.
 - No hay un caso de uso para editar entradas clínicas y crear versiones posteriores. La consulta presenta las versiones existentes, incluida la versión inicial de cada entrada.
 - La auditoría de pacientes y eventos de autenticación sigue pendiente. No todas las áreas previstas en los documentos de requisitos están implementadas.
 

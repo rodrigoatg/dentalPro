@@ -19,6 +19,14 @@ public sealed class ClinicalRecordExceptionEndpointFilter : IEndpointFilter
         { return Results.Problem(statusCode: 400, title: "The responsible dentist is unavailable."); }
         catch (ClinicalAppointmentMismatchException)
         { return Results.Problem(statusCode: 409, title: "Appointment does not match this patient and dentist."); }
+        catch (ClinicalDentalConditionNotFoundException)
+        { return Results.Problem(statusCode: 404, title: "Dental condition was not found in this odontogram."); }
+        catch (ClinicalDentalConditionAlreadyResolvedException)
+        { return Results.Problem(statusCode: 409, title: "Dental condition is already resolved."); }
+        catch (ClinicalOdontogramConflictException)
+        { return Results.Problem(statusCode: 409, title: "Odontogram change conflicts with its current state."); }
+        catch (ClinicalOdontogramConcurrencyException)
+        { return Results.Problem(statusCode: 409, title: "A concurrent change prevented the clinical entry from being saved."); }
         catch (ArgumentException exception)
         {
             var field = string.IsNullOrWhiteSpace(exception.ParamName) ? "request" :

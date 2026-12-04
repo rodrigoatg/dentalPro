@@ -1,23 +1,82 @@
 <main class="record-page">
   @if (auth.hasPermission('patients.view')) { <a class="back-link" routerLink="/patients">&larr; Pacientes</a> }
-  <header class="page-heading"><div><span class="eyebrow">HISTORIA CL&Iacute;NICA</span><h1>{{ record() ? record()!.patientLastName + ', ' + record()!.patientFirstName : 'Atenciones del paciente' }}</h1><p>Registro cl&iacute;nico cronol&oacute;gico.</p></div>
-    @if (canCreateEntry()) { <button class="primary" type="button" [disabled]="timeZoneLoading()" (click)="openEntryForm()">{{ timeZoneLoading() ? 'Cargando zona horaria…' : '＋ Registrar atención' }}</button> }
+  <header class="page-heading"><div><span class="eyebrow">HISTORIA CL&Iacute;NICA</span><h1>{{ record() ? record()!.patientLastName + ', ' + record()!.patientFirstName : 'Atenciones del paciente' }}</h1><p>{{ formVisible() ? 'Nueva atención clínica' : 'Registro clínico cronológico.' }}</p></div>
+    @if (canCreateEntry() && !formVisible()) { <button class="primary" type="button" [disabled]="timeZoneLoading()" (click)="openEntryForm()">{{ timeZoneLoading() ? 'Cargando zona horaria…' : '＋ Registrar atención' }}</button> }
   </header>
   @if (error()) { <div class="notice error" role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></div> }
   @if (message()) { <div class="notice success" role="status">{{ message() }}</div> }
   @if (loading()) { <p class="loading">Cargando historia cl&iacute;nica&hellip;</p> }
+  @if (!loading() && record(); as patientRecord) {
+    <section class="patient-context" aria-label="Contexto del paciente">
+      <div><span class="context-label">Historia clínica</span><strong>HC-{{ patientRecord.medicalRecordNumber.toString().padStart(6, '0') }}</strong></div>
+      <div><span class="context-label">Atenciones registradas</span><strong>{{ patientRecord.entries.length }}</strong></div>
+      @if (appointmentId()) { <div class="appointment-context"><span class="context-indicator" aria-hidden="true"></span>Atención vinculada al turno seleccionado</div> }
+    </section>
+  }
   @if (formVisible() && canCreateEntry()) {
-    <form class="entry-form" (ngSubmit)="submit()">
-      <h2>Nueva atenci&oacute;n</h2>
-      @if (appointmentId()) { <p>Asociada al turno seleccionado.</p> }
+    <form class="entry-form clinical-entry-form" (ngSubmit)="submit()">
+      <header class="entry-form-heading"><div><span class="eyebrow">REGISTRO CLÍNICO</span><h2>Nueva atención</h2><p>Los cambios del odontograma se guardarán junto con esta atención.</p></div></header>
+      <section class="dental-condition-editor" aria-labelledby="condition-editor-title">
+        <div class="section-heading"><div><span class="section-step">01</span><div><h3 id="condition-editor-title">Odontograma</h3><p>Seleccioná una pieza para registrar una condición o resolver una existente.</p></div></div><span class="save-together">Se guarda con la atención</span></div>
+        @if (record()?.odontogram; as currentOdontogram) {
+          <app-odontogram-view [odontogram]="currentOdontogram" mode="editing"
+            [selectedTooth]="conditionTooth()" (selectedToothChange)="selectConditionTooth($event)"
+            [selectedSurfaces]="conditionSurfaces()" (selectedSurfacesChange)="conditionSurfaces.set($event)" />
+        } @else {
+          <p class="form-error" role="status">No hay un odontograma disponible para esta historia clínica.</p>
+        }
+        <div class="condition-workbench">
+          <div class="selection-details">
+            <p class="selection-summary" aria-live="polite">Pieza seleccionada <strong>{{ conditionTooth() ?? '—' }}</strong><span>Superficies: {{ selectedSurfaceSummary() }}</span></p>
+            @if (conditionTooth()) { <button type="button" class="text-action clear-condition-selection" (click)="clearConditionSelection()">Limpiar selección</button> }
+          </div>
+          @if (conditionTooth()) {
+            <div class="form-grid condition-fields">
+              <label>Condición<select [ngModel]="conditionCode()" (ngModelChange)="conditionCode.set($event)" name="dentalConditionCode">
+                @for (item of conditionCodes; track item.code) { <option [value]="item.code">{{ item.label }}</option> }
+              </select></label>
+              <label class="wide">Observaciones de la condición (opcional)<input [ngModel]="conditionNotes()" (ngModelChange)="conditionNotes.set($event)" name="dentalConditionNotes" maxlength="2000" /></label>
+            </div>
+            @if (activeConditionsForSelectedTooth().length) {
+              <fieldset class="condition-resolution-list"><legend>Condiciones activas de la pieza {{ conditionTooth() }}</legend>
+                @for (condition of activeConditionsForSelectedTooth(); track condition.id) {
+                  <label><input type="checkbox" [checked]="isResolutionPending(condition.id)" (change)="toggleConditionResolution(condition.id)" />
+                    Resolver {{ dentalConditionLabel(condition.code) }} · {{ dentalSurfaceLabel(condition.surface) }}</label>
+                }
+              </fieldset>
+            }
+            <button type="button" class="secondary" (click)="addDentalCondition()">Agregar condición pendiente</button>
+          }
+          @if (conditionError()) { <p class="form-error" role="alert">{{ conditionError() }}</p> }
+        </div>
+        <div class="pending-condition-list">
+          <div class="pending-heading"><h4>Cambios pendientes</h4><span>{{ pendingConditions().length + pendingResolutions().length }}</span></div>
+          @if (!pendingConditions().length && !pendingResolutions().length) { <p>No hay cambios odontológicos pendientes.</p> }
+          @for (condition of pendingConditions(); track $index) {
+            <div class="condition-draft"><span>Nueva · Pieza {{ condition.toothNumber }} · {{ dentalConditionLabel(condition.code) }} · {{ dentalSurfaceLabel(condition.surface) }}@if (condition.notes) { · {{ condition.notes }} }</span>
+              <button type="button" class="text-action" (click)="removePendingCondition($index)" [attr.aria-label]="'Quitar condición pendiente de la pieza ' + condition.toothNumber">Quitar</button>
+            </div>
+          }
+          @for (conditionId of pendingResolutions(); track conditionId) {
+            @if (record()?.odontogram?.conditions; as conditions) {
+              @for (condition of conditions; track condition.id) {
+                @if (condition.id === conditionId) { <div class="condition-draft"><span>Se resolverá · Pieza {{ condition.toothNumber }} · {{ dentalConditionLabel(condition.code) }} · {{ dentalSurfaceLabel(condition.surface) }}</span></div> }
+              }
+            }
+          }
+        </div>
+      </section>
+      <section class="clinical-entry-fields" aria-labelledby="entry-fields-title">
+        <div class="section-heading"><div><span class="section-step">02</span><div><h3 id="entry-fields-title">Datos de la atención</h3><p>Documentá el motivo y lo observado durante la consulta.</p></div></div></div>
       <div class="form-grid">
         <label>Tipo<select [ngModel]="entryType()" (ngModelChange)="entryType.set($event)" name="type"><option value="Consultation">Consulta</option><option value="Treatment">Tratamiento</option><option value="Observation">Observaci&oacute;n</option><option value="FollowUp">Seguimiento</option><option value="Other">Otro</option></select></label>
         <label>Fecha y hora<input type="datetime-local" [ngModel]="occurredAt()" (ngModelChange)="occurredAt.set($event)" name="occurredAt" required /></label>
         <label class="wide">Diagn&oacute;stico o motivo<input [ngModel]="diagnosis()" (ngModelChange)="diagnosis.set($event)" name="diagnosis" maxlength="2000" /></label>
         <label class="wide">Observaciones cl&iacute;nicas<textarea [ngModel]="notes()" (ngModelChange)="notes.set($event)" name="notes" required maxlength="20000" rows="5"></textarea></label>
       </div>
+      </section>
       @if (canCreateTreatment()) {
-        <section class="treatment-editor"><h3>Tratamientos (opcional)</h3>
+        <section class="treatment-editor"><div class="section-heading"><div><span class="section-step">03</span><div><h3>Tratamientos</h3><p>Opcional · el tratamiento no cambia por sí solo las condiciones del odontograma.</p></div></div></div>
           <div class="form-grid"><label>Tipo<select [ngModel]="treatmentType()" (ngModelChange)="treatmentType.set($event)" name="treatmentType"><option value="Restoration">Restauraci&oacute;n</option><option value="Extraction">Extracci&oacute;n</option><option value="RootCanal">Conducto</option><option value="Cleaning">Limpieza</option><option value="Crown">Corona</option><option value="Other">Otro</option></select></label>
             <label>Estado inicial<select [ngModel]="treatmentStatus" (ngModelChange)="setTreatmentStatus($event)" name="treatmentStatus"><option value="Planned">Planificado</option><option value="InProgress">En curso</option><option value="PartiallyCompleted">Parcialmente realizado</option><option value="Completed">Completado</option><option value="Cancelled">Cancelado</option></select></label>
             <label class="wide">Descripci&oacute;n<input [(ngModel)]="treatmentDescription" name="treatmentDescription" maxlength="500" /></label></div>
@@ -31,8 +90,40 @@
       <div class="form-actions"><button class="secondary" type="button" (click)="cancelEntryForm()">Cancelar</button><button class="primary" type="submit" [disabled]="saving() || !notes().trim()">{{ saving() ? 'Guardando…' : 'Guardar atención' }}</button></div>
     </form>
   }
-  @if (!loading() && record(); as clinicalRecord) {
-    <div class="record-summary"><strong>HC-{{ clinicalRecord.medicalRecordNumber.toString().padStart(6, '0') }}</strong><span>{{ clinicalRecord.entries.length }} atenciones</span></div>
+  @if (!formVisible() && !loading() && record(); as clinicalRecord) {
+    @if (!formVisible()) { <section class="odontogram-section" aria-label="Odontograma del paciente">
+      @if (clinicalRecord.odontogram) {
+        <app-odontogram-view [odontogram]="clinicalRecord.odontogram" />
+      } @else {
+        <section class="empty odontogram-empty"><h2>Odontograma no disponible</h2><p>Esta historia clínica no tiene un odontograma registrado.</p></section>
+      }
+      <section class="history-panel">
+        <button class="secondary history-toggle" type="button" [attr.aria-expanded]="historyVisible()" aria-controls="odontogram-history" (click)="toggleOdontogramHistory()">
+          {{ historyVisible() ? 'Ocultar historial del odontograma' : 'Consultar historial del odontograma' }}
+        </button>
+        @if (historyVisible()) {
+          <div id="odontogram-history" class="odontogram-history">
+            <h2>Historial de condiciones</h2>
+            @if (historyLoading()) { <p class="loading" role="status">Cargando historial…</p> }
+            @if (historyError()) { <div class="notice error" role="alert">{{ historyError() }} <button type="button" (click)="loadOdontogramHistory()">Reintentar</button></div> }
+            @if (!historyLoading() && !historyError() && odontogramHistory()?.length === 0) { <p class="empty-history">No hay cambios de condiciones registrados.</p> }
+            @if (!historyLoading() && odontogramHistory()?.length) {
+              <ol class="history-events">
+                @for (event of odontogramHistory(); track event.id) {
+                  <li>
+                    <time [attr.datetime]="event.changedAt">{{ formatDate(event.changedAt) }}</time>
+                    <p><strong>Pieza {{ event.toothNumber }}</strong> · {{ dentalConditionLabel(event.code) }} · {{ dentalSurfaceLabel(event.surface) }}</p>
+                    <p class="history-transition">{{ dentalStatusLabel(event.previousStatus) }} → {{ dentalStatusLabel(event.newStatus) }}</p>
+                    <p>Atención relacionada: <span class="related-entry-id">{{ event.clinicalEntryId }}</span></p>
+                    @if (professionalName(event)) { <p>Profesional: {{ professionalName(event) }}</p> }
+                  </li>
+                }
+              </ol>
+            }
+          </div>
+        }
+      </section>
+    </section> }
     @if (!clinicalRecord.entries.length) { <section class="empty"><h2>Sin atenciones registradas</h2><p>Las nuevas atenciones aparecer&aacute;n en esta historia cl&iacute;nica.</p></section> }
     <section class="timeline">@for (entry of clinicalRecord.entries; track entry.id) {
       <article class="entry-card"><header><div><span class="entry-type">{{ label(entry.type) }}</span><h2>{{ entry.diagnosis || 'Atención clínica' }}</h2></div><time>{{ formatDate(entry.occurredAt) }}</time></header>

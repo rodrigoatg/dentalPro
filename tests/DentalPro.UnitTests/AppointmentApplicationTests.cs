@@ -416,6 +416,7 @@ public sealed class AppointmentApplicationTests
         var otherDentistId = Guid.NewGuid();
         var confirmed = Appointment.Create(Guid.NewGuid(), otherDentistId, Start, Start.AddMinutes(30));
         var completed = Appointment.Create(Guid.NewGuid(), otherDentistId, Start.AddHours(1), Start.AddHours(1).AddMinutes(30));
+        completed.Confirm();
         var fixture = CreateFixture(actorId,
             appointments: [confirmed, completed],
             permissions: Permissions(AppointmentPermissionCodes.View, AppointmentPermissionCodes.ViewAll,
@@ -435,6 +436,7 @@ public sealed class AppointmentApplicationTests
         var actorId = Guid.NewGuid();
         var confirmed = Appointment.Create(Guid.NewGuid(), actorId, Start, Start.AddMinutes(30));
         var completed = Appointment.Create(Guid.NewGuid(), actorId, Start.AddHours(1), Start.AddHours(1).AddMinutes(30));
+        completed.Confirm();
         var cancelled = Appointment.Create(Guid.NewGuid(), actorId, Start.AddHours(2), Start.AddHours(2).AddMinutes(30));
         cancelled.Cancel();
         var fixture = CreateFixture(actorId, appointments: [confirmed, completed, cancelled]);

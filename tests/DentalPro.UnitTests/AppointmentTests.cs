@@ -86,9 +86,9 @@ public sealed class AppointmentTests
         scheduled.Confirm();
         Assert.Equal(AppointmentStatus.Confirmed, scheduled.Status);
 
-        var completedDirectly = CreateAppointment();
-        completedDirectly.Complete();
-        Assert.Equal(AppointmentStatus.Completed, completedDirectly.Status);
+        var unconfirmed = CreateAppointment();
+        Assert.Throws<InvalidOperationException>(unconfirmed.Complete);
+        Assert.Equal(AppointmentStatus.Scheduled, unconfirmed.Status);
 
         var cancelled = CreateAppointment();
         cancelled.Cancel();
@@ -110,6 +110,16 @@ public sealed class AppointmentTests
         Assert.Equal(AppointmentStatus.Rescheduled, confirmedThenRescheduled.Status);
         Assert.Equal(AppointmentStatus.Scheduled, replacement.Status);
         Assert.Equal(confirmedThenRescheduled.PatientId, replacement.PatientId);
+    }
+
+    [Fact]
+    public void ScheduledAppointment_CannotBeCompletedUntilConfirmed()
+    {
+        var appointment = CreateAppointment();
+
+        Assert.Throws<InvalidOperationException>(appointment.Complete);
+
+        Assert.Equal(AppointmentStatus.Scheduled, appointment.Status);
     }
 
     [Fact]

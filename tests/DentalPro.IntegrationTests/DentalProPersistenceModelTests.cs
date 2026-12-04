@@ -163,6 +163,45 @@ public sealed class DentalProPersistenceModelTests
         Assert.True(recordType.FindProperty(nameof(MedicalRecordRow.LastClinicalActivityAt))!.IsNullable);
     }
 
+    [Fact]
+    public void Model_MapsDentalConditionsHistoryConstraintsIndexesAndRestrictedRelationships()
+    {
+        using var context = CreateContext();
+        var model = context.Model;
+        var conditionType = model.FindEntityType(typeof(DentalConditionRow))!;
+        var historyType = model.FindEntityType(typeof(DentalConditionStatusHistoryRow))!;
+
+        Assert.Equal("DentalConditions", conditionType.GetTableName());
+        Assert.Equal("DentalConditionStatusHistory", historyType.GetTableName());
+        Assert.Equal("uuid", conditionType.FindProperty(nameof(DentalConditionRow.Id))!.GetColumnType());
+        Assert.Equal("integer", conditionType.FindProperty(nameof(DentalConditionRow.ToothNumber))!.GetColumnType());
+        Assert.Equal("text", conditionType.FindProperty(nameof(DentalConditionRow.Code))!.GetColumnType());
+        Assert.Equal("timestamptz", conditionType.FindProperty(nameof(DentalConditionRow.CreatedAt))!.GetColumnType());
+        Assert.Equal(typeof(string), conditionType.FindProperty(nameof(DentalConditionRow.Code))!
+            .GetTypeMapping().Converter!.ProviderClrType);
+        Assert.Contains(conditionType.GetIndexes(), index => index.IsUnique &&
+            index.GetDatabaseName() == "UX_DentalConditions_ActiveWholeTooth" &&
+            index.GetFilter() == "\"Status\" = 'Active' AND \"Surface\" IS NULL");
+        Assert.Contains(conditionType.GetIndexes(), index => index.IsUnique &&
+            index.GetDatabaseName() == "UX_DentalConditions_ActiveSurface" &&
+            index.GetFilter() == "\"Status\" = 'Active' AND \"Surface\" IS NOT NULL");
+        Assert.Contains(historyType.GetIndexes(), index => index.IsUnique &&
+            index.GetDatabaseName() == "UX_DentalConditionStatusHistory_Condition_NewStatus");
+
+        var designTimeCondition = context.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(DentalConditionRow))!;
+        Assert.Contains(designTimeCondition.GetCheckConstraints(), item => item.Name == "CK_DentalConditions_FdiPermanent");
+        Assert.Contains(designTimeCondition.GetCheckConstraints(), item => item.Name == "CK_DentalConditions_SurfaceAnatomy");
+        Assert.Contains(designTimeCondition.GetCheckConstraints(), item => item.Name == "CK_DentalConditions_CatalogScope");
+        Assert.Contains(designTimeCondition.GetCheckConstraints(), item => item.Name == "CK_DentalConditions_Resolution");
+
+        Assert.Contains(conditionType.GetForeignKeys(), fk => fk.PrincipalEntityType.ClrType == typeof(OdontogramRow)
+            && fk.DeleteBehavior == DeleteBehavior.Restrict && fk.IsRequired);
+        Assert.Contains(conditionType.GetForeignKeys(), fk => fk.PrincipalEntityType.ClrType == typeof(ClinicalEntryRow)
+            && fk.DeleteBehavior == DeleteBehavior.Restrict);
+        Assert.All(historyType.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
+    }
+
     private static void AssertUniqueIndex<TEntity>(IModel model, params string[] propertyNames)
     {
         var entityType = model.FindEntityType(typeof(TEntity))!;

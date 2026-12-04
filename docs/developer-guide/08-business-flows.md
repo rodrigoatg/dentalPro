@@ -70,12 +70,69 @@ Rutas en `/api/appointments/schedule`: `GET` configuración completa, `GET /sett
 
 ## Historia clínica y tratamientos
 
-`GET /api/patients/{patientId}/medical-record` llama `GetClinicalRecord`; comprueba permiso y scope clínico. Dentist consulta su alcance salvo permiso `clinical.records.view.all`.
+`GET /api/patients/{patientId}/medical-record` llama `GetClinicalRecord`; comprueba permiso y scope clínico. Incluye el odontograma como `null` si no existe y, cuando existe, devuelve condiciones activas y resueltas con su origen y resolución. Dentist consulta su alcance salvo permiso `clinical.records.view.all`.
 
-`POST /api/patients/{patientId}/medical-record/entries` crea entrada. `CreateClinicalEntry` exige permiso `clinical.entries.create`; si incluye tratamientos, también `clinical.treatments.create`. Comprueba paciente activo, dentist actor activo, alcance y coherencia de appointment opcional. Carga MedicalRecord para update, crea ClinicalEntry, `ClinicalEntryVersion.Initial`, Treatments y TreatmentTeeth, actualiza actividad y registra auditoría en unidad de trabajo clínica compartida.
+`GET /api/patients/{patientId}/medical-record/odontogram/history` usa el mismo caso de consulta y scope, requiere `clinical.records.view`, y devuelve únicamente eventos de `DentalConditionStatusHistory`, en orden descendente por fecha e ID. Incluye el profesional responsable cuando está disponible.
+
+`POST /api/patients/{patientId}/medical-record/entries` crea entrada. `CreateClinicalEntry` exige permiso `clinical.entries.create`; si incluye tratamientos, también `clinical.treatments.create`. Comprueba paciente activo, dentist actor activo, alcance y que el appointment opcional esté confirmado y corresponda al paciente y actor. Los campos opcionales `newDentalConditions` (`toothNumber`, `code`, `surface`, `notes`) y `resolveDentalConditionIds` registran cambios explícitos del odontograma. Domain valida anatomía y reglas; la unidad de trabajo persiste entrada, condiciones e historial atómicamente.
+
+Las consultas responden `401` sin autenticación, `403` sin permiso o fuera del scope y `404` cuando no existe la historia clínica/paciente. En el POST, datos inválidos responden `400`; condiciones inexistentes, `404`; y condiciones ya resueltas, conflictos del odontograma o conflictos concurrentes, `409`. Errores inesperados responden `500` sin detalles internos.
+
+Ejemplo de alta general y localizada junto con la atención:
+
+```json
+{
+  "type": "Consultation",
+  "occurredAt": "2044-03-10T12:00:00Z",
+  "notes": "Control clínico",
+  "newDentalConditions": [
+    { "toothNumber": 16, "code": "Caries", "notes": "Lesión oclusal" },
+    { "toothNumber": 17, "code": "Fracture", "surface": "Mesial" }
+  ],
+  "resolveDentalConditionIds": ["c1214ad5-f6d5-423f-9b35-52db9e755a90"]
+}
+```
+
+El DTO no admite IDs ni estados de condiciones nuevas, identificadores de odontograma/historia, actor o fechas de transición. El actor se obtiene del JWT. La respuesta de `GET` incluye `odontogram: null` si falta esa fila; de lo contrario devuelve `id` y `conditions`. Cada condición expone `id`, `toothNumber`, `code`, `surface`, `notes`, `status`, `createdAt`, `originClinicalEntryId`, `resolvedAt` y `resolvedClinicalEntryId`. El historial devuelve una lista con `id`, `dentalConditionId`, datos de la condición, estados anterior/nuevo, `changedAt`, `clinicalEntryId` y datos disponibles del profesional.
+
+Ejemplo de condición incluida en `GET /medical-record`:
+
+```json
+{
+  "id": "b643c491-627c-42ea-a4c0-783fb340f3c7",
+  "toothNumber": 16,
+  "code": "Caries",
+  "surface": "Oclusal",
+  "notes": "Lesión inicial",
+  "status": "Active",
+  "createdAt": "2044-03-10T12:00:00Z",
+  "originClinicalEntryId": "c1214ad5-f6d5-423f-9b35-52db9e755a90",
+  "resolvedAt": null,
+  "resolvedClinicalEntryId": null
+}
+```
+
+`GET /odontogram/history` devuelve eventos como:
+
+```json
+{
+  "id": "2fd29b5e-94cc-407f-af39-6e8fc0b8eec8",
+  "dentalConditionId": "b643c491-627c-42ea-a4c0-783fb340f3c7",
+  "toothNumber": 16,
+  "code": "Caries",
+  "surface": "Oclusal",
+  "previousStatus": "Active",
+  "newStatus": "Resolved",
+  "changedAt": "2044-03-12T12:00:00Z",
+  "clinicalEntryId": "a937aa3f-e4f0-4eaa-9d96-18aa40f8b3c0",
+  "changedByUserId": "33180cad-a80a-4c16-8990-d1525dfe9fbc",
+  "changedByFirstName": "Ana",
+  "changedByLastName": "Dentist"
+}
+```
 
 Treatment puede involucrar varias piezas FDI permanentes. En estado parcialmente completado se requieren dientes completados válidos y dientes pendientes; cada `TreatmentTooth` conserva estado, fecha/notas/resultado por separado.
 
 ## Límites observados
 
-Aunque documentación de dominio reserva `OdontogramTooth` y `ToothStateHistory`, hoy se crea odontograma vacío sin API de mutación/consulta de piezas. La API crea versión inicial de ClinicalEntry y la devuelve en historia; no expone edición que genere nuevas versiones. No presentar esas capacidades como disponibles.
+La API expone lectura de condiciones actuales e historial, y acepta cambios explícitos al crear una ClinicalEntry. No expone edición del odontograma fuera de una atención clínica ni edición de ClinicalEntry/versiones existentes.

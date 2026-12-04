@@ -201,7 +201,7 @@ describe('Dashboard', () => {
     expect(element.textContent).not.toContain('Historias clínicas');
   });
 
-  it('shows only the authenticated dentist scope and allows permitted patient actions', async () => {
+  it('shows attention registration and completion only after a permitted dentist appointment is confirmed', async () => {
     permissions = new Set(['appointments.view', 'clinical.records.view', 'clinical.entries.create', 'patients.view', 'appointments.confirm', 'appointments.complete']);
     const fixture = TestBed.createComponent(Dashboard);
     fixture.detectChanges();
@@ -219,9 +219,9 @@ describe('Dashboard', () => {
     expect(text).toContain('AGENDA DEL ODONTÓLOGO');
     expect(text).toContain('Ficha del paciente');
     expect(text).toContain('Historia clínica');
-    const registerAttention = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.register-attention-action');
-    expect(registerAttention?.getAttribute('href'))
-      .toBe('/patients/patient-d1/medical-record?appointmentId=d1&create=1');
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.register-attention-action')).toBeNull();
+    expect(Array.from(element.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Completar')).toBe(false);
     const confirm = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
       .find((button) => button.textContent?.trim() === 'Confirmar');
     expect(confirm).toBeTruthy();
@@ -230,6 +230,16 @@ describe('Dashboard', () => {
     http.expectOne({ method: 'POST', url: '/api/appointments/d1/confirm' }).flush(appointment('d1', today, 'Confirmed'));
     http.expectOne((request) => request.url === '/api/appointments').flush([appointment('d1', today, 'Confirmed')]);
     await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('.register-attention-action')?.getAttribute('href'))
+      .toBe('/patients/patient-d1/medical-record?appointmentId=d1&create=1');
+    expect(Array.from(element.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Completar')).toBe(true);
+
+    const page = fixture.componentInstance as unknown as { appointments: { set(items: object[]): void } };
+    page.appointments.set([appointment('d1', today, 'Completed')]);
+    fixture.detectChanges();
+    expect(element.querySelector('.register-attention-action')).toBeNull();
+    expect(Array.from(element.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Completar')).toBe(false);
   });
 
   it('hides dashboard attention registration without create permission or for another dentist', async () => {

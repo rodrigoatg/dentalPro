@@ -35,11 +35,28 @@ public sealed class CreateClinicalEntry(
         if (!canViewAll && !await repository.HasPatientScopeAsync(command.PatientId, actorId, ct))
             throw new ClinicalRecordOutOfScopeException();
         if (command.AppointmentId is { } appointmentId &&
-            !await repository.AppointmentBelongsToAsync(appointmentId, command.PatientId, actorId, ct))
+            !await repository.AppointmentIsConfirmedForAsync(appointmentId, command.PatientId, actorId, ct))
             throw new ClinicalAppointmentMismatchException();
 
         var medicalRecord = await repository.GetForUpdateAsync(command.PatientId, ct)
             ?? throw new ClinicalRecordNotFoundException();
+        if (medicalRecord.PatientId != command.PatientId || medicalRecord.Odontogram is null ||
+            medicalRecord.Odontogram.MedicalRecordId != medicalRecord.Id)
+            throw new ClinicalRecordNotFoundException();
+
+        var conditionIdsToResolve = command.DentalConditionIdsToResolve ?? [];
+        if (conditionIdsToResolve.Any(id => id == Guid.Empty) ||
+            conditionIdsToResolve.Distinct().Count() != conditionIdsToResolve.Count)
+            throw new ArgumentException("Dental condition IDs must be non-empty and unique.", nameof(command.DentalConditionIdsToResolve));
+        var currentConditions = medicalRecord.Odontogram.Conditions.ToDictionary(condition => condition.Id);
+        foreach (var conditionId in conditionIdsToResolve)
+        {
+            if (!currentConditions.TryGetValue(conditionId, out var condition))
+                throw new ClinicalDentalConditionNotFoundException(conditionId);
+            if (condition.Status != DentalConditionStatus.Active)
+                throw new ClinicalDentalConditionAlreadyResolvedException(conditionId);
+        }
+
         var treatments = command.Treatments.Select(item =>
         {
             var toothNumbers = item.ToothNumbers.Select(ToothNumber.Create).ToArray();
@@ -67,9 +84,26 @@ public sealed class CreateClinicalEntry(
             treatments.Select(treatment => treatment.Id));
         var version = ClinicalEntryVersion.Initial(entry, actorId);
 
+        var newConditions = (command.NewDentalConditions ?? []).Select(item =>
+            new DentalConditionRegistration(item.Code, ToothNumber.Create(item.ToothNumber), item.Surface, item.Notes)).ToArray();
+        if (newConditions.Length > 0 || conditionIdsToResolve.Count > 0)
+        {
+            try
+            {
+                medicalRecord.Odontogram.RecordClinicalChanges(newConditions, conditionIdsToResolve,
+                    entry.Id, actorId, command.OccurredAt);
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new ClinicalOdontogramConflictException(exception.Message, exception);
+            }
+        }
+
         medicalRecord.RecordClinicalActivity(entry.OccurredAt);
         await repository.UpdateMedicalRecordAsync(medicalRecord, ct);
         await repository.AddEntryAsync(entry, version, treatments, ct);
+        if (newConditions.Length > 0 || conditionIdsToResolve.Count > 0)
+            await repository.SaveOdontogramAsync(medicalRecord.Odontogram, ct);
         await audit.AddAsync(new ClinicalAuditEntry(actorId, "ClinicalEntry", entry.Id,
             "Create", entry.CreatedAt, command.AppointmentId), ct);
         foreach (var treatment in treatments)

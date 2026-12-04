@@ -7,4 +7,5 @@ public sealed class OdontogramRow
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public MedicalRecordRow MedicalRecord { get; set; } = null!;
+    public List<DentalConditionRow> Conditions { get; set; } = [];
 }

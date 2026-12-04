@@ -15,6 +15,8 @@ public static class ClinicalRecordEndpoints
         var group = endpoints.MapGroup("/api/patients/{patientId:guid}/medical-record")
             .AddEndpointFilter<ClinicalRecordExceptionEndpointFilter>();
         group.MapGet("", GetAsync).RequirePermission(PermissionCatalog.ClinicalRecordsView);
+        group.MapGet("/odontogram/history", GetOdontogramHistoryAsync)
+            .RequirePermission(PermissionCatalog.ClinicalRecordsView);
         group.MapPost("/entries", CreateAsync).RequirePermission(PermissionCatalog.ClinicalEntriesCreate);
         return endpoints;
     }
@@ -37,7 +39,27 @@ public static class ClinicalRecordEndpoints
                     treatment.DentistFirstName, treatment.DentistLastName, treatment.Type, treatment.OccurredAt,
                     treatment.Description, treatment.Priority, treatment.Status, treatment.Cost,
                     treatment.Teeth.Select(tooth => new ClinicalTreatmentToothResponse(tooth.ToothNumber,
-                        tooth.Status, tooth.CompletedAt, tooth.Notes, tooth.ResultingToothState)).ToArray())).ToArray())).ToArray()));
+                        tooth.Status, tooth.CompletedAt, tooth.Notes, tooth.ResultingToothState)).ToArray())).ToArray())).ToArray(),
+            record.Odontogram is null ? null : new ClinicalOdontogramResponse(record.Odontogram.Id,
+                record.Odontogram.Conditions.Select(condition => new DentalConditionResponse(condition.Id,
+                    condition.ToothNumber, condition.Code.ToString(), condition.Surface?.ToString(), condition.Notes,
+                    condition.Status.ToString(), condition.CreatedAt, condition.OriginClinicalEntryId,
+                    condition.ResolvedAt, condition.ResolvedClinicalEntryId)).ToArray())));
+    }
+
+    private static async Task<IResult> GetOdontogramHistoryAsync(Guid patientId, ClaimsPrincipal principal,
+        GetClinicalRecord useCase, CancellationToken cancellationToken)
+    {
+        if (!TryActor(principal, out var actorId)) return Results.Unauthorized();
+        var record = await useCase.ExecuteAsync(actorId, patientId, cancellationToken);
+        return Results.Ok((record.Odontogram?.History ?? [])
+            .OrderByDescending(history => history.ChangedAt)
+            .ThenByDescending(history => history.Id)
+            .Select(history => new DentalConditionHistoryResponse(
+            history.Id, history.DentalConditionId, history.ToothNumber, history.Code.ToString(),
+            history.Surface?.ToString(), history.PreviousStatus?.ToString(), history.NewStatus.ToString(),
+            history.ChangedAt, history.ClinicalEntryId, history.ChangedByUserId,
+            history.ChangedByFirstName, history.ChangedByLastName)).ToArray());
     }
 
     private static async Task<IResult> CreateAsync(Guid patientId, CreateClinicalEntryRequest request,
@@ -78,12 +100,33 @@ public static class ClinicalRecordEndpoints
             }
             catch (ArgumentException) { }
         }
+        var dentalConditionCommands = new List<ClinicalDentalConditionCommand>();
+        foreach (var (condition, index) in (request.NewDentalConditions ?? []).Select((value, index) => (value, index)))
+        {
+            if (condition is null)
+            {
+                errors[$"newDentalConditions[{index}]"] = ["Dental condition data is required."];
+                continue;
+            }
+            if (!Enum.TryParse<DentalConditionCode>(condition.Code, true, out var code) || !Enum.IsDefined(code))
+                errors[$"newDentalConditions[{index}].code"] = ["Condition code is invalid."];
+
+            DentalSurface? surface = null;
+            if (condition.Surface is not null)
+            {
+                if (!Enum.TryParse<DentalSurface>(condition.Surface, true, out var parsedSurface) || !Enum.IsDefined(parsedSurface))
+                    errors[$"newDentalConditions[{index}].surface"] = ["Surface is invalid."];
+                else surface = parsedSurface;
+            }
+            dentalConditionCommands.Add(new ClinicalDentalConditionCommand(code, condition.ToothNumber,
+                surface, condition.Notes));
+        }
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         if (!TryActor(principal, out var actorId)) return Results.Unauthorized();
 
         var id = await useCase.ExecuteAsync(actorId, new CreateClinicalEntryCommand(patientId,
             request.AppointmentId, entryType, request.OccurredAt, request.Diagnosis, request.Notes!,
-            treatmentCommands), cancellationToken);
+            treatmentCommands, dentalConditionCommands, request.ResolveDentalConditionIds), cancellationToken);
         return Results.Json(new { id }, statusCode: StatusCodes.Status201Created);
     }
 

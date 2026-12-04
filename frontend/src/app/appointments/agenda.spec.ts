@@ -21,11 +21,13 @@ describe('Agenda', () => {
   let patientDirectory: PatientListItem[];
   let appointmentListCalls: { from: string; to: string; dentistId?: string }[];
   let appointmentListImpl: (from: string, to: string, dentistId?: string) => Observable<any[]>;
+  let confirmedAppointmentIds: string[];
   const apiMock = {
     list: (from: string, to: string, dentistId?: string) => {
       appointmentListCalls.push({ from, to, dentistId });
       return appointmentListImpl(from, to, dentistId);
-    }, dentists: () => of([]), scheduleSettings: () => of({ timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
+    }, confirm: (id: string) => { confirmedAppointmentIds.push(id); return of({}); },
+    dentists: () => of([]), scheduleSettings: () => of({ timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
     schedule: () => of({ id: 's1', timeZoneId: 'UTC', defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15, weeklyIntervals: [], dateExceptions: [] }),
     availability: () => of({ availableIntervals: [], defaultAppointmentDurationMinutes: 30, startIncrementMinutes: 15 }),
   };
@@ -41,6 +43,7 @@ describe('Agenda', () => {
     currentUserId = 'dentist-1';
     patientSearchCalls = [];
     appointmentListCalls = [];
+    confirmedAppointmentIds = [];
     appointmentListImpl = () => of([]);
     patientDirectory = [];
     await TestBed.configureTestingModule({
@@ -136,7 +139,7 @@ describe('Agenda', () => {
   });
 
   it('shows patient and clinical navigation from an appointment only with their permissions', () => {
-    const renderAppointment = (permissionCodes: string[]) => {
+    const renderAppointment = (permissionCodes: string[], status = 'Scheduled') => {
       permissions.clear();
       permissionCodes.forEach((permission) => permissions.add(permission));
       const fixture = TestBed.createComponent(Agenda);
@@ -152,7 +155,7 @@ describe('Agenda', () => {
         appointmentId: 'appointment-1', patientId: 'patient-1', patientFirstName: 'Ana', patientLastName: 'Paz',
         dentistId: 'dentist-1', dentistFirstName: 'Eva', dentistLastName: 'Sol',
         startDateTime: `${date}T15:00:00Z`, endDateTime: `${date}T15:30:00Z`, durationMinutes: 30,
-        status: 'Scheduled', notes: null, rescheduledFromAppointmentId: null,
+        status, notes: null, rescheduledFromAppointmentId: null,
         createdAt: `${date}T12:00:00Z`, updatedAt: `${date}T12:00:00Z`,
       }]);
       fixture.detectChanges(false);
@@ -166,14 +169,34 @@ describe('Agenda', () => {
     withoutPatientOrClinicalAccess.fixture.destroy();
 
     const withPatientAndClinicalAccess = renderAppointment([
-      'appointments.view', 'patients.view', 'clinical.records.view', 'clinical.entries.create',
-    ]);
+      'appointments.view', 'patients.view', 'clinical.records.view', 'clinical.entries.create', 'appointments.complete',
+    ], 'Confirmed');
     expect(withPatientAndClinicalAccess.element.querySelector('a.patient-name')?.getAttribute('href')).toBe('/patients/patient-1');
     expect(withPatientAndClinicalAccess.element.querySelector('.clinical-record-link')?.getAttribute('href'))
       .toBe('/patients/patient-1/medical-record?appointmentId=appointment-1');
     expect(withPatientAndClinicalAccess.element.querySelector('.clinical-register-link')?.getAttribute('href'))
       .toBe('/patients/patient-1/medical-record?appointmentId=appointment-1&create=1');
+    expect(Array.from(withPatientAndClinicalAccess.element.querySelectorAll('button'))
+      .some(button => button.textContent?.trim() === 'Completar')).toBe(true);
     withPatientAndClinicalAccess.fixture.destroy();
+
+    const scheduledWithPermissions = renderAppointment([
+      'appointments.view', 'patients.view', 'clinical.records.view', 'clinical.entries.create',
+      'appointments.confirm', 'appointments.complete',
+    ], 'Scheduled');
+    expect(scheduledWithPermissions.element.querySelector('.clinical-register-link')).toBeNull();
+    expect(Array.from(scheduledWithPermissions.element.querySelectorAll('button')).some(button => button.textContent?.trim() === 'Confirmar')).toBe(true);
+    expect(Array.from(scheduledWithPermissions.element.querySelectorAll('button'))
+      .some(button => button.textContent?.trim() === 'Completar')).toBe(false);
+    scheduledWithPermissions.fixture.destroy();
+
+    const completedWithPermissions = renderAppointment([
+      'appointments.view', 'patients.view', 'clinical.records.view', 'clinical.entries.create', 'appointments.complete',
+    ], 'Completed');
+    expect(completedWithPermissions.element.querySelector('.clinical-register-link')).toBeNull();
+    expect(Array.from(completedWithPermissions.element.querySelectorAll('button'))
+      .some(button => button.textContent?.trim() === 'Completar')).toBe(false);
+    completedWithPermissions.fixture.destroy();
 
     const withoutCreateAccess = renderAppointment(['appointments.view', 'clinical.records.view']);
     expect(withoutCreateAccess.element.querySelector('.clinical-register-link')).toBeNull();
@@ -189,6 +212,37 @@ describe('Agenda', () => {
     ]);
     expect(outsideDentistScope.element.querySelector('.clinical-register-link')).toBeNull();
     outsideDentistScope.fixture.destroy();
+  });
+
+  it('shows attention registration immediately after confirming a dentist appointment', async () => {
+    permissions.add('appointments.view');
+    permissions.add('appointments.confirm');
+    permissions.add('clinical.records.view');
+    permissions.add('clinical.entries.create');
+    let currentStatus = 'Scheduled';
+    const today = new Date().toISOString().slice(0, 10);
+    appointmentListImpl = () => of([{
+      appointmentId: 'confirm-me', patientId: 'patient-1', patientFirstName: 'Ana', patientLastName: 'Paz',
+      dentistId: currentUserId, dentistFirstName: 'Eva', dentistLastName: 'Sol',
+      startDateTime: `${today}T15:00:00Z`, endDateTime: `${today}T15:30:00Z`, durationMinutes: 30,
+      status: currentStatus, notes: null, rescheduledFromAppointmentId: null,
+      createdAt: `${today}T12:00:00Z`, updatedAt: `${today}T12:00:00Z`,
+    }]);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/appointments', Agenda);
+    const element = harness.routeNativeElement!;
+    expect(element.querySelector('.clinical-register-link')).toBeNull();
+    const confirmButton = Array.from(element.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Confirmar');
+    expect(confirmButton).toBeTruthy();
+
+    currentStatus = 'Confirmed';
+    confirmButton!.click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+
+    expect(confirmedAppointmentIds).toEqual(['confirm-me']);
+    expect(element.querySelector('.clinical-register-link')?.getAttribute('href'))
+      .toBe('/patients/patient-1/medical-record?appointmentId=confirm-me&create=1');
   });
 
   it('opens the existing creation dialog from the dashboard deep link with the selected date', async () => {

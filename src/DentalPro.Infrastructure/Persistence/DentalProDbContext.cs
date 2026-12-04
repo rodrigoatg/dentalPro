@@ -14,6 +14,8 @@ public sealed class DentalProDbContext(DbContextOptions<DentalProDbContext> opti
     public DbSet<PatientRow> Patients => Set<PatientRow>();
     public DbSet<MedicalRecordRow> MedicalRecords => Set<MedicalRecordRow>();
     public DbSet<OdontogramRow> Odontograms => Set<OdontogramRow>();
+    public DbSet<DentalConditionRow> DentalConditions => Set<DentalConditionRow>();
+    public DbSet<DentalConditionStatusHistoryRow> DentalConditionStatusHistory => Set<DentalConditionStatusHistoryRow>();
     public DbSet<AppointmentRow> Appointments => Set<AppointmentRow>();
     public DbSet<ClinicScheduleRow> ClinicSchedules => Set<ClinicScheduleRow>();
     public DbSet<ClinicWeeklyIntervalRow> ClinicWeeklyIntervals => Set<ClinicWeeklyIntervalRow>();

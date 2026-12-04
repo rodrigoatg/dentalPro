@@ -18,5 +18,11 @@ public sealed class OdontogramConfiguration : IEntityTypeConfiguration<Odontogra
         builder.HasIndex(odontogram => odontogram.MedicalRecordId)
             .IsUnique()
             .HasDatabaseName("UX_Odontograms_MedicalRecordId");
+
+        builder.HasMany(odontogram => odontogram.Conditions)
+            .WithOne(condition => condition.Odontogram)
+            .HasForeignKey(condition => condition.OdontogramId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_DentalConditions_Odontograms_OdontogramId");
     }
 }

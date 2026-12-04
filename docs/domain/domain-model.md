@@ -135,7 +135,7 @@ Business rules:
 - Before creation or rescheduling, the patient must exist and be active; the assigned user must exist, be active and have the Dentist role.
 - Availability must be checked again in the write transaction. Persistence must independently prevent conflicting intervals under concurrent requests.
 - Rescheduling marks the current appointment Rescheduled and creates a replacement referencing it. Both changes and their audit data are committed atomically; any failure rolls the complete operation back.
-- Appointment status transitions are: Scheduled -> Confirmed, Completed, Cancelled or Rescheduled; Confirmed -> Completed, Cancelled or Rescheduled. Completed, Cancelled and Rescheduled are terminal states.
+- Appointment status transitions are: Scheduled -> Confirmed, Cancelled or Rescheduled; Confirmed -> Completed, Cancelled or Rescheduled. Completed, Cancelled and Rescheduled are terminal states. Application must verify that at least one ClinicalEntry is associated before completion.
 - Marking Completed preserves the historical appointment interval; it cannot be replaced by another blocking appointment for the same patient or dentist.
 - Appointment creation, rescheduling, cancellation, confirmation and completion must be auditable. Audit data identifies the actor, UTC timestamp, action and affected appointment; rescheduling also identifies the replacement relationship.
 
@@ -413,137 +413,115 @@ Business rules:
 
 ### Odontogram
 
-Estado de implementación: el modelo que sigue describe el alcance previsto.
-Actualmente solo se persiste la fila vacía `Odontograms` creada con la historia
-clínica; no hay filas de piezas ni historial de cambios en el esquema actual.
+El Odontogram es la raíz de agregado del estado dental actual y pertenece a
+exactamente un MedicalRecord. La fila `Odontograms` se crea con la historia
+clínica y las condiciones se persisten en `DentalConditions`; sus transiciones
+se guardan en `DentalConditionStatusHistory`.
 
-Represents the current dental state of a patient's mouth within the
-MedicalRecord and does not replace the clinical history.
+El MVP utiliza dentición permanente FDI: cuadrantes 1 y 2 corresponden al
+maxilar superior, cuadrantes 3 y 4 a la mandíbula, con posiciones 1 a 8 (32
+piezas). `ToothNumber` conserva una única validación FDI compartida con
+Treatment. `DentalSurface` admite Mesial, Distal, Vestibular, Palatina, Lingual,
+Incisal y Oclusal; el dominio valida palatina/lingual por cuadrante e
+incisal/oclusal por posición.
 
-The Odontogram is a current-state representation intended to provide
-healthcare professionals with a quick overview of the patient's dental
-condition.
+`DentalCondition` representa una condición individual sobre una pieza
+completa (`Surface` nula) o una superficie. Tiene un código del catálogo
+cerrado `DentalConditionCode`, observación opcional, estado `Active` o
+`Resolved`, atención de origen, atención resolutora cuando aplica y fechas.
+No existe una asociación con Treatment en el MVP inicial. Una condición es una
+observación clínica y no se resuelve por registrar un procedimiento.
 
-The clinical evolution of dental conditions is not stored as the primary
-responsibility of the Odontogram. Historical evolution is represented through
-ClinicalEntries, Treatments and their associated history.
+`DentalConditionCatalog` centraliza los nueve códigos y sus alcances:
 
-Attributes:
+| Código | Alcance |
+|---|---|
+| Healthy | Pieza completa |
+| Caries | Pieza completa o superficie |
+| Restoration | Pieza completa o superficie |
+| Crown | Pieza completa |
+| Fracture | Pieza completa o superficie |
+| Missing | Pieza completa |
+| Implant | Pieza completa |
+| Endodontics | Pieza completa |
+| Sealant | Superficie requerida |
 
-- Id: internal technical Guid.
-- MedicalRecordId
-- CreatedAt
-- UpdatedAt
+`DentalConditionStatusHistory` conserva cada alta y transición, con estado
+anterior y nuevo, fecha UTC, ClinicalEntry y actor. Sus propiedades no tienen
+setters públicos. El estado actual permanece en la condición y se cambia junto
+con la creación del evento histórico. Las transiciones permitidas son
+`null -> Active` y `Active -> Resolved`; una condición resuelta es terminal.
 
-Responsibilities:
+Reglas del agregado:
 
-- Represent the current state of the patient's dental pieces.
-- Identify dental pieces using the standardized dental numbering system.
-- Provide a quick overview of the patient's current dental condition.
-- Support updates resulting from clinical actions such as treatments.
+- No hay dos condiciones activas en el mismo ámbito, independientemente de su
+  código.
+- Una condición de pieza completa no coexiste activa con condiciones de sus
+  superficies. Para registrar una condición general se deben resolver
+  explícitamente las condiciones localizadas activas.
+- Una condición localizada no coexiste con una condición general activa,
+  excepto que un `Healthy` general se resuelve automáticamente al registrar
+  una condición localizada distinta de `Healthy`. La operación devuelve las
+  condiciones creadas y resueltas para que Application informe el cambio.
+- Una condición general distinta de `Healthy` debe resolverse explícitamente
+  antes de registrar una condición localizada.
+- Una misma operación no puede incluir condiciones generales y localizadas
+  para la misma pieza. El lote completo se rechaza antes de modificar el
+  agregado, independientemente del orden de las altas. La resolución
+  automática de `Healthy` se aplica solamente si estaba activa antes de la
+  operación.
+- `Missing` se registra sobre pieza completa y, como cualquier condición
+  general, exige resolver las condiciones localizadas activas.
+- Las condiciones de distintas superficies pueden coexistir. La ausencia de
+  una condición no implica que la superficie haya sido examinada y esté sana.
+- Registrar varias superficies crea condiciones individuales. El agregado
+  valida todo el lote antes de cambiar su estado, por lo que una operación
+  inválida no deja cambios parciales en memoria.
+- Toda alta o resolución debe referenciar una ClinicalEntry y actor. Application
+  valida que la atención use el MedicalRecord del paciente y mantiene el
+  odontograma asociado; Domain no consulta otros agregados ni repositorios.
+- Los cambios del odontograma se registran dentro de una atención clínica y
+  se guardan en la misma unidad de trabajo. Treatment no modifica condiciones.
 
-Relationships:
+Persistencia y rehidratación (Etapa 2A):
 
-- Belongs to exactly one MedicalRecord.
-- Contains one OdontogramTooth for each represented dental piece.
-- Has zero or many ToothStateHistory records.
-  
+- `DentalConditions` referencia el Odontogram y las atenciones que originan y
+  resuelven la condición. Restricciones PostgreSQL validan FDI permanente,
+  compatibilidad anatómica de superficies, alcance del catálogo y coherencia
+  del estado resuelto.
+- Índices únicos parciales impiden duplicar condiciones activas de pieza
+  completa o de la misma superficie. La incompatibilidad cruzada entre pieza
+  completa y superficies se valida al rehidratar y en las operaciones del
+  agregado; su serialización concurrente se completa en Etapa 2B.
+- `DentalConditionStatusHistory` registra la atención, actor, fecha y estados
+  anterior/nuevo. PostgreSQL rechaza UPDATE y DELETE para conservar su carácter
+  append-only. Las relaciones clínicas y de actor usan `RESTRICT`.
+- PostgreSQL permite INSERT de condiciones y solo permite actualizar una
+  condición una vez, de `Active` a `Resolved`, conservando sus datos originales;
+  DELETE y TRUNCATE están prohibidos. Constraint triggers (`AFTER ROW`, `DEFERRABLE INITIALLY DEFERRED`)
+  validan al commit que el estado de cada condición coincida con sus
+  eventos inicial y terminal, incluidos ClinicalEntry y fecha.
+- El repositorio carga condiciones e historial al rehidratar el Odontogram y
+  permite persistir el agregado sin guardar cambios por sí mismo; el guardado
+  sigue bajo la unidad de trabajo externa.
+- `ClinicalRecordRepository.GetForUpdateAsync` exige una transacción activa y
+  adquiere `SELECT ... FOR UPDATE` sobre la fila de `Odontograms` antes de leer
+  las condiciones. El bloqueo se conserva hasta el commit o rollback administrado
+  por `IClinicalUnitOfWork`; no bloquea otros odontogramas. Las lecturas del
+  agregado y de guardado evitan reutilizar filas obsoletas del ChangeTracker.
+- Este bloqueo serializa las operaciones que usan este repositorio y la misma
+  unidad de trabajo. No coordina escrituras directas que omitan el protocolo, no
+  reemplaza las restricciones y triggers de PostgreSQL. El caso de uso
+  `CreateClinicalEntry` adquiere el agregado bloqueado y delega registro y
+  resolución al Domain antes de guardar la atención y el odontograma juntos.
+- La migración crea únicamente estas dos tablas y sus índices, restricciones y
+  trigger. No modifica ni completa filas existentes de `Odontograms`.
 
-Business rules:
-
-- An Odontogram belongs to exactly one MedicalRecord.
-- The Odontogram represents the current state of the patient's dentition.
-- Historical clinical evolution must not depend exclusively on the Odontogram.
-- Dental pieces must use the standardized dental numbering system.
-- A Treatment does not automatically change the Odontogram merely because
-  a tooth is included in the treatment.
-- The Odontogram is updated only when the corresponding clinical
-  intervention is effectively recorded as performed.
-- Historical changes to dental states must remain traceable through
-  clinical records and treatment information.
-- Every change to a ToothState must generate a ToothStateHistory record.
-- ToothStateHistory records are immutable.
-- The current Odontogram state must be consistent with the latest valid
-  ToothStateHistory for each dental piece.
-
-Alcance previsto: el Odontogram se crea vacío con la historia clínica y no
-contiene filas `OdontogramTooth`. La implementación actual aún no incluye el
-registro de dentición permanente FDI ni `ToothStateHistory`. El detalle de
-superficies dentales queda fuera del alcance previsto.
-
-### OdontogramTooth
-
-Represents the current state of one dental piece within an Odontogram.
-
-Attributes:
-
-- Id
-- OdontogramId
-- ToothNumber
-- State
-- UpdatedAt
-
-State values may include:
-
-- Unknown
-- Healthy
-- Caries
-- Restored
-- Missing
-- Extracted
-- RootCanal
-- Crown
-- Other
-
-The set of supported states is intentionally limited in the MVP and
-may be expanded as the clinical requirements evolve.
-
-Relationships:
-
-- Belongs to exactly one Odontogram.
-- Is identified by a dental piece number using FDI notation.
-
-Business rules:
-
-- ToothNumber must represent a valid tooth according to the configured
-  dental notation.
-- The current state must reflect the latest valid clinical operation.
-- Changes to State must be traceable through ToothStateHistory.
-
-
-### ToothStateHistory
-
-Represents an immutable historical change to the state of a dental piece.
-
-Attributes:
-
-- Id
-- OdontogramId
-- ToothNumber
-- PreviousState
-- NewState
-- ChangedAt
-- ChangedBy
-- ClinicalEntryId
-- TreatmentId
-- CorrelationId
-
-Relationships:
-
-- Belongs to one Odontogram.
-- References one dental piece.
-- May reference the ClinicalEntry that documents the change.
-- May reference the Treatment that caused the change.
-- References the User responsible for the change.
-
-Business rules:
-
-- Historical records are immutable.
-- Every change to an OdontogramTooth state must create a corresponding
-  ToothStateHistory record.
-- PreviousState and NewState must be preserved.
-- A state change should reference the clinical operation that caused it
-  when applicable.
+El comando de Application para crear ClinicalEntry acepta condiciones nuevas
+y resoluciones explícitas. La API y la interfaz no se modifican en esta etapa.
+La aplicación valida el Appointment confirmado para el mismo paciente y
+odontólogo y persiste la atención, las condiciones y su historial dentro de
+la unidad de trabajo común.
 
 ### TreatmentToothSurface
 
@@ -686,8 +664,9 @@ Business rules:
 - The overall Treatment status may be derived from the status of its
   TreatmentTooth records when applicable.
 - Completing a TreatmentTooth does not directly modify the Odontogram.
-- A completed clinical operation may produce a new ToothState in the
-  Odontogram.
+- A clinical entry may explicitly record dental conditions or their
+  resolutions. Treatment progress alone does not create, resolve or otherwise
+  modify a dental condition.
 
 ### Example: Partially Completed Treatment
 
@@ -711,10 +690,12 @@ The Treatment status becomes:
 
 - PartiallyCompleted
 
-A ClinicalEntry records the event and explains why tooth 16 remains
-pending.
-
-The Odontogram is updated only for teeth 14 and 15.
+A ClinicalEntry records the attention and explains why tooth 16 remains
+pending. The treatment's per-tooth progress remains independent of current
+dental conditions. If the dentist observes findings during the attention,
+they record those conditions explicitly in the Odontogram; the treatment does
+not create or resolve them automatically. A finding may be resolved only
+through an explicit condition-resolution action in a later clinical entry.
 
 Later, the patient attends another appointment and a subsequent Treatment B
 records the restoration of tooth 16. Treatment A remains historically
@@ -722,11 +703,12 @@ accurate with tooth 16 pending. The system records:
 
 - Treatment B, tooth 16: Completed
 
-The Odontogram is then updated to reflect the new current state of
-tooth 16.
+The second ClinicalEntry records the treatment progress and, when clinically
+appropriate, explicitly records the resolution of a condition. Completing
+Treatment B by itself does not change the Odontogram.
 
-This preserves the distinction between planned treatment, performed
-clinical actions, and the current dental state.
+This preserves the distinction between treatment progress and the current
+dental conditions observed and explicitly maintained by the clinician.
 
 ### TreatmentType
 
@@ -744,77 +726,13 @@ Initial values:
 TreatmentType provides structured classification while Description
 contains additional clinical details.
 
-### ToothState
+### Superseded odontogram concepts
 
-Estado de implementación: entidad conceptual pendiente; no existe persistencia
-ni API para consultar o modificar estos estados.
-
-Represents the current clinical state of a dental piece within a
-patient's Odontogram.
-
-Attributes:
-
-- OdontogramId
-- ToothNumber
-- State
-- UpdatedAt
-
-Initial states may include:
-
-- Healthy
-- Caries
-- Restored
-- Missing
-- Extracted
-- RootCanal
-- Crown
-- Other
-- Unknown
-
-Business rules:
-
-- A ToothState represents the current state of one dental piece.
-- The current state is updated only as a result of a valid clinical
-  operation.
-- Changes to the current state must be traceable through
-  ToothStateHistory.
-
-  ### ToothStateHistory
-
-Estado de implementación: historial conceptual pendiente; no existe una tabla
-`ToothStateHistory` en el esquema actual.
-
-Represents a historical change to the clinical state of a dental piece.
-
-Attributes:
-
-- Id
-- OdontogramId
-- ToothNumber
-- PreviousState
-- NewState
-- ChangedAt
-- ChangedBy
-- ClinicalEntryId
-- TreatmentId
-- CorrelationId
-
-Relationships:
-
-- Belongs to one Odontogram.
-- References one dental piece.
-- May reference the ClinicalEntry that documented the change.
-- May reference the Treatment that caused the change.
-- References the user responsible for the change.
-
-Business rules:
-
-- Historical records are immutable.
-- Every change to a current ToothState must create a corresponding
-  ToothStateHistory record.
-- The history must preserve both the previous and new state.
-- A state change must be associated with the clinical operation that
-  caused it when applicable.
+Earlier domain drafts used `ToothState` and `ToothStateHistory`. They are
+superseded by `DentalCondition` and `DentalConditionStatusHistory` above: the
+approved model needs independent whole-tooth or surface findings, rather than
+one mutually exclusive state per tooth. The old names are not implemented and
+must not be used for new application or persistence work.
 
 ### User
 

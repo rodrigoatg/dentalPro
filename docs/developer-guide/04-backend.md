@@ -11,7 +11,7 @@ Todos los proyectos apuntan a `net10.0`:
 
 ## Entidades y Value Objects
 
-`Patient` es agregado que crea `MedicalRecord` y odontograma vacío. Usa Guid, `DateOnly` para nacimiento y `DateTimeOffset` para instantes. `Appointment` controla estado y transiciones. `ToothNumber` (`readonly record struct`) comprueba FDI mediante `Create(int)`. No todo valor está encapsulado en Value Object: algunos contratos reciben enums/strings.
+`Patient` es agregado que crea `MedicalRecord` y odontograma vacío. Las condiciones odontogramáticas se registran dentro de atenciones y se consultan desde el módulo de historia clínica. Usa Guid, `DateOnly` para nacimiento y `DateTimeOffset` para instantes. `Appointment` controla estado y transiciones. `ToothNumber` (`readonly record struct`) comprueba FDI mediante `Create(int)`. No todo valor está encapsulado en Value Object: algunos contratos reciben enums/strings.
 
 ## Casos de uso y contratos
 
